@@ -1,121 +1,320 @@
-import requests
-import streamlit as st
+const SPREADSHEET_ID = "16TY9O7ECZ8rMSep3Lz-Fcv0DFM7pXHgSk7XrMP3HrT4";
+const SHEET_USERS = "Users";
+const SHEET_DOMAINS = "Domains";
+const SHEET_OTP = "OTP_Logs";
+const ADMIN_EMAIL = "handancity@handancity.co.kr";
 
+const OTP_EXPIRE_MINUTES = 10;   // 인증번호 유효시간 (10분)
+const REAUTH_DAYS = 30;          // 재인증 주기 (30일)
+const TRIAL_DAYS = 10;           // 일반 무료체험 기간 (10일)
 
-def call_auth_webhook(payload: dict) -> dict:
-    url = st.secrets.get("AUTH_WEBHOOK_URL", "").strip()
-    if not url:
-        return {"ok": False, "message": "AUTH_WEBHOOK_URL 설정이 누락되었습니다."}
-    try:
-        resp = requests.post(url, json=payload, timeout=20)
-        return resp.json()
-    except Exception as e:
-        return {"ok": False, "message": f"인증 서버 통신 오류: {e}"}
+function doPost(e) {
+  try {
+    const body = JSON.parse(e.postData.contents || "{}");
+    const action = String(body.action || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
 
+    if (!email || !email.includes("@")) {
+      return jsonOut({ ok: false, message: "올바른 이메일 주소를 입력해 주세요." });
+    }
 
-def render_login_gate() -> bool:
-    """인증 통과 시 True 반환, 미인증 시 로그인 UI 표시 후 False 반환"""
-    if st.session_state.get("authenticated", False):
-        return True
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const userSheet = getOrCreateSheet(ss, SHEET_USERS, [
+      "이메일", "업체명", "연락처", "허용제품", "만료일", "상태", "가입일", "최근인증일"
+    ]);
+    const domainSheet = getOrCreateSheet(ss, SHEET_DOMAINS, [
+      "도메인", "업체명", "허용제품", "만료일", "상태"
+    ]);
+    const otpSheet = getOrCreateSheet(ss, SHEET_OTP, [
+      "이메일", "OTP", "생성시각", "만료시각", "사용여부"
+    ]);
 
-    st.subheader("한단제어기술 FTI 기술지원 로그인")
-    st.caption("회사 이메일로 인증 후 이용하실 수 있습니다. (보안 유지를 위해 30일마다 1회 이메일 인증을 진행합니다.)")
+    const tz = Session.getScriptTimeZone();
+    const now = new Date();
+    const todayStr = Utilities.formatDate(now, tz, "yyyy-MM-dd");
 
-    # 상태 초기화
-    st.session_state.setdefault("otp_sent", False)
-    st.session_state.setdefault("pending_email", "")
-    st.session_state.setdefault("is_new_user", False)
-    st.session_state.setdefault("is_contract_domain", False)
-    st.session_state.setdefault("company_hint", "")
+    // 1단계: 접속 확인(기존 회원은 즉시 통과) 또는 6자리 OTP 발송
+    if (action === "request_access") {
+      const userRow = findUserRow(userSheet, email);
+      const domainInfo = findDomainInfo(domainSheet, email);
 
-    email = st.text_input(
-        "회사 이메일 주소",
-        value=st.session_state["pending_email"],
-        placeholder="example@company.co.kr",
-        disabled=st.session_state["otp_sent"],
-    ).strip().lower()
+      if (userRow && userRow.status === "차단") {
+        return jsonOut({ ok: false, message: "접근이 제한된 계정입니다. 한단제어기술에 문의해 주세요." });
+      }
 
-    if not st.session_state["otp_sent"]:
-        if st.button("접속 / 인증번호 받기", type="primary", use_container_width=True):
-            if not email or "@" not in email:
-                st.warning("올바른 이메일 주소를 입력해 주세요.")
-                return False
+      if (domainInfo) {
+        if (domainInfo.status === "차단") {
+          return jsonOut({ ok: false, message: "계약이 중지된 도메인입니다. 한단제어기술에 문의해 주세요." });
+        }
+        if (isExpired(domainInfo.expireDate, todayStr)) {
+          return jsonOut({ ok: false, message: "해당 기업 계약 기간이 만료되었습니다. (" + domainInfo.expireDate + ")" });
+        }
+      }
 
-            with st.spinner("계정 확인 및 인증번호 발송 중..."):
-                res = call_auth_webhook({"action": "request_access", "email": email})
+      // 기존 사용자이고, 유효기간 내 + 최근인증일 30일 이내면 이메일만으로 즉시 진입
+      if (userRow) {
+        const effectiveExpire = domainInfo ? domainInfo.expireDate : userRow.expireDate;
+        const effectiveProducts = domainInfo ? domainInfo.allowedProducts : (userRow.allowedProducts || "HANDAN");
 
-            if not res.get("ok"):
-                st.error(res.get("message", "접속할 수 없습니다."))
-                return False
+        if (!isExpired(effectiveExpire, todayStr) && isWithinDaysStr(userRow.lastAuthDate, now, tz, REAUTH_DAYS)) {
+          return jsonOut({
+            ok: true,
+            need_otp: false,
+            email: email,
+            company: domainInfo ? domainInfo.company : userRow.company,
+            allowed_products: effectiveProducts,
+            expire_date: effectiveExpire,
+            message: "인증이 확인되었습니다."
+          });
+        }
+      }
 
-            # 30일 이내 인증된 기존 회원은 즉시 통과
-            if not res.get("need_otp"):
-                st.session_state["authenticated"] = True
-                st.session_state["user_email"] = res.get("email", email)
-                st.session_state["user_company"] = res.get("company", "")
-                st.session_state["allowed_products"] = res.get("allowed_products", "HANDAN")
-                st.session_state["expire_date"] = res.get("expire_date", "")
-                st.rerun()
+      const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+      const otpExpire = new Date(now.getTime() + OTP_EXPIRE_MINUTES * 60 * 1000);
 
-            # 6자리 OTP 입력 단계로 전환
-            st.session_state["otp_sent"] = True
-            st.session_state["pending_email"] = email
-            st.session_state["is_new_user"] = res.get("is_new_user", False)
-            st.session_state["is_contract_domain"] = res.get("is_contract_domain", False)
-            st.session_state["company_hint"] = res.get("company_hint", "")
-            st.rerun()
+      otpSheet.appendRow([
+        email,
+        otpCode,
+        now.getTime(),
+        otpExpire.getTime(),
+        "N"
+      ]);
 
-    else:
-        st.info(f"**{st.session_state['pending_email']}** 로 6자리 인증번호를 발송했습니다. (10분 이내 입력)")
+      MailApp.sendEmail({
+        to: email,
+        subject: "[한단제어기술 FTI] 이메일 인증번호 안내 (" + otpCode + ")",
+        body:
+          "안녕하세요, 한단제어기술 FTI 기술지원 시스템입니다.\n\n" +
+          "아래 6자리 인증번호를 화면에 입력해 주세요.\n\n" +
+          "▶ 인증번호: " + otpCode + "\n" +
+          "▶ 유효시간: " + OTP_EXPIRE_MINUTES + "분 이내\n\n" +
+          "※ 본 인증은 보안 및 계정 유효성 확인을 위해 30일마다 1회 자동 진행됩니다."
+      });
 
-        otp_code = st.text_input("이메일로 받은 6자리 인증번호", max_chars=6, placeholder="123456").strip()
+      return jsonOut({
+        ok: true,
+        need_otp: true,
+        is_new_user: !userRow,
+        is_contract_domain: !!domainInfo,
+        company_hint: domainInfo ? domainInfo.company : (userRow ? userRow.company : ""),
+        message: email + " 주소로 6자리 인증번호를 발송했습니다. 메일함을 확인해 주세요."
+      });
+    }
 
-        company = st.session_state["company_hint"]
-        phone = ""
+    // 2단계: 6자리 OTP 검증 및 Users 기록/갱신
+    if (action === "verify_otp") {
+      const inputOtp = String(body.otp || "").trim();
+      const companyName = String(body.company_name || "").trim();
+      const userName = String(body.user_name || "").trim();
+      const rawCompany = String(body.company || "").trim();
+      const inputCompany = rawCompany || (companyName && userName ? (companyName + " " + userName) : (companyName || userName));
+      const inputPhone = String(body.phone || "").trim();
 
-        # 신규 무료 체험자(미계약 도메인)인 경우 업체명/연락처 추가 입력
-        if st.session_state["is_new_user"] and not st.session_state["is_contract_domain"]:
-            st.markdown("---")
-            st.caption("최초 10일 무료 체험 신청 정보를 입력해 주세요.")
-            company = st.text_input("업체명 / 담당자명", value=company, placeholder="예: (주)한단기계 홍길동").strip()
-            phone = st.text_input("연락처", placeholder="예: 010-1234-5678").strip()
+      if (!inputOtp) {
+        return jsonOut({ ok: false, message: "6자리 인증번호를 입력해 주세요." });
+      }
 
-        col1, col2 = st.columns([3, 1])
-        with col1:
-            if st.button("인증 완료 및 시작하기", type="primary", use_container_width=True):
-                if len(otp_code) != 6 or not otp_code.isdigit():
-                    st.warning("6자리 숫자 인증번호를 정확히 입력해 주세요.")
-                    return False
-                if st.session_state["is_new_user"] and not st.session_state["is_contract_domain"] and not company:
-                    st.warning("업체명 / 담당자명을 입력해 주세요.")
-                    return False
+      const validOtpRow = verifyAndConsumeOtp(otpSheet, email, inputOtp, now.getTime());
+      if (!validOtpRow) {
+        return jsonOut({ ok: false, message: "인증번호가 일치하지 않거나 만료되었습니다. 다시 요청해 주세요." });
+      }
 
-                with st.spinner("인증번호 확인 중..."):
-                    res = call_auth_webhook({
-                        "action": "verify_otp",
-                        "email": st.session_state["pending_email"],
-                        "otp": otp_code,
-                        "company": company,
-                        "phone": phone,
-                    })
+      const domainInfo = findDomainInfo(domainSheet, email);
+      const userRow = findUserRow(userSheet, email);
 
-                if not res.get("ok"):
-                    st.error(res.get("message", "인증에 실패했습니다."))
-                    return False
+      if (!domainInfo && !userRow) {
+        if (!companyName) {
+          return jsonOut({ ok: false, message: "회사명을 입력해 주세요." });
+        }
+        if (!userName) {
+          return jsonOut({ ok: false, message: "사용자 이름을 입력해 주세요." });
+        }
+      }
 
-                # 인증 성공 -> 세션 저장 후 진입
-                st.session_state["authenticated"] = True
-                st.session_state["user_email"] = res.get("email", st.session_state["pending_email"])
-                st.session_state["user_company"] = res.get("company", company)
-                st.session_state["allowed_products"] = res.get("allowed_products", "HANDAN")
-                st.session_state["expire_date"] = res.get("expire_date", "")
-                st.session_state["otp_sent"] = False
-                st.rerun()
+      let finalCompany = inputCompany || (userRow ? userRow.company : "");
+      let finalPhone = inputPhone || (userRow ? userRow.phone : "");
+      let finalProducts = "HANDAN";
+      let finalExpire = "";
+      let finalStatus = "체험";
 
-        with col2:
-            if st.button("이메일 변경", use_container_width=True):
-                st.session_state["otp_sent"] = False
-                st.session_state["pending_email"] = ""
-                st.rerun()
+      if (domainInfo) {
+        finalCompany = domainInfo.company || finalCompany;
+        finalProducts = domainInfo.allowedProducts || "HANDAN";
+        finalExpire = domainInfo.expireDate;
+        finalStatus = "계약";
+      } else if (userRow) {
+        finalProducts = userRow.allowedProducts || "HANDAN";
+        finalExpire = userRow.expireDate;
+        finalStatus = userRow.status || "체험";
+      } else {
+        const trialExp = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+        finalExpire = Utilities.formatDate(trialExp, tz, "yyyy-MM-dd");
+        finalStatus = "체험";
 
-    return False
+        try {
+          MailApp.sendEmail(
+            ADMIN_EMAIL,
+            "[FTI] 신규 10일 무료 체험 인증 완료",
+            "이메일: " + email +
+            "\n회사명: " + (companyName || "-") +
+            "\n사용자 이름: " + (userName || "-") +
+            "\n업체명/담당자: " + finalCompany +
+            "\n연락처: " + finalPhone +
+            "\n만료일: " + finalExpire
+          );
+        } catch (mailErr) {}
+      }
+
+      if (isExpired(finalExpire, todayStr)) {
+        return jsonOut({ ok: false, message: "사용 기간이 만료되었습니다. (" + finalExpire + ") 한단제어기술에 문의해 주세요." });
+      }
+
+      if (userRow) {
+        userSheet.getRange(userRow.rowIndex, 2).setValue(finalCompany);
+        userSheet.getRange(userRow.rowIndex, 3).setValue(finalPhone);
+        userSheet.getRange(userRow.rowIndex, 4).setValue(finalProducts);
+        userSheet.getRange(userRow.rowIndex, 5).setValue(finalExpire);
+        userSheet.getRange(userRow.rowIndex, 6).setValue(finalStatus);
+        userSheet.getRange(userRow.rowIndex, 8).setValue(todayStr);
+      } else {
+        userSheet.appendRow([
+          email,
+          finalCompany,
+          finalPhone,
+          finalProducts,
+          finalExpire,
+          finalStatus,
+          todayStr,
+          todayStr
+        ]);
+      }
+
+      return jsonOut({
+        ok: true,
+        email: email,
+        company: finalCompany,
+        user_name: userName,
+        allowed_products: finalProducts,
+        expire_date: finalExpire,
+        status: finalStatus,
+        message: "이메일 인증이 완료되었습니다."
+      });
+    }
+
+    return jsonOut({ ok: false, message: "지원하지 않는 요청입니다." });
+  } catch (err) {
+    return jsonOut({ ok: false, message: "서버 오류: " + err.message });
+  }
+}
+
+// --- 유틸리티 함수 ---
+
+function getOrCreateSheet(ss, name, headers) {
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.appendRow(headers);
+    return sheet;
+  }
+  const firstVal = String(sheet.getRange(1, 1).getValue() || "").trim();
+  if (!firstVal) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  }
+  return sheet;
+}
+
+function findUserRow(sheet, email) {
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    const rowEmail = String(data[i][0] || "").trim().toLowerCase();
+    if (rowEmail === email) {
+      return {
+        rowIndex: i + 1,
+        email: rowEmail,
+        company: String(data[i][1] || "").trim(),
+        phone: String(data[i][2] || "").trim(),
+        allowedProducts: String(data[i][3] || "HANDAN").trim(),
+        expireDate: formatDateCell(data[i][4]),
+        status: String(data[i][5] || "").trim(),
+        joinDate: formatDateCell(data[i][6]),
+        lastAuthDate: formatDateCell(data[i][7])
+      };
+    }
+  }
+  return null;
+}
+
+function findDomainInfo(sheet, email) {
+  const parts = email.split("@");
+  if (parts.length !== 2) return null;
+  const userDomain = parts[1].toLowerCase();
+
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    const regDomain = String(data[i][0] || "").trim().toLowerCase().replace(/^@/, "");
+    if (regDomain && regDomain === userDomain) {
+      return {
+        domain: regDomain,
+        company: String(data[i][1] || "").trim(),
+        allowedProducts: String(data[i][2] || "HANDAN").trim(),
+        expireDate: formatDateCell(data[i][3]),
+        status: String(data[i][4] || "정상").trim()
+      };
+    }
+  }
+  return null;
+}
+
+function verifyAndConsumeOtp(sheet, email, inputOtp, nowMs) {
+  const data = sheet.getDataRange().getValues();
+  for (let i = data.length - 1; i >= 1; i--) {
+    const rowEmail = String(data[i][0] || "").trim().toLowerCase();
+    const rowOtp = String(data[i][1] || "").trim();
+    const expireMs = Number(data[i][3] || 0);
+    const used = String(data[i][4] || "").trim();
+
+    if (rowEmail === email && used === "N") {
+      if (nowMs <= expireMs && rowOtp === inputOtp) {
+        sheet.getRange(i + 1, 5).setValue("Y");
+        return true;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
+function formatDateCell(val) {
+  if (!val) return "";
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone(), "yyyy-MM-dd");
+  }
+  return String(val).trim();
+}
+
+function isExpired(expireStr, todayStr) {
+  if (!expireStr) return true;
+  return expireStr < todayStr;
+}
+
+function isWithinDaysStr(lastAuthStr, nowDate, tz, maxDays) {
+  if (!lastAuthStr) return false;
+  const parts = lastAuthStr.split("-");
+  if (parts.length !== 3) return false;
+  const y = Number(parts[0]);
+  const m = Number(parts[1]) - 1;
+  const d = Number(parts[2]);
+  if (isNaN(y) || isNaN(m) || isNaN(d)) return false;
+
+  const todayFormatted = Utilities.formatDate(nowDate, tz, "yyyy-MM-dd").split("-");
+  const nowUtcMidnight = Date.UTC(Number(todayFormatted[0]), Number(todayFormatted[1]) - 1, Number(todayFormatted[2]));
+  const lastUtcMidnight = Date.UTC(y, m, d);
+  const diffDays = (nowUtcMidnight - lastUtcMidnight) / (1000 * 60 * 60 * 24);
+  return diffDays >= 0 && diffDays <= maxDays;
+}
+
+function jsonOut(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
