@@ -40,8 +40,6 @@ div:has(> iframe[height="0"]) {
 [data-testid="stAppViewContainer"], [data-testid="stMain"] {
     overflow-anchor: none !important;
 }
-[data-stale="true"] {
-    opacity: 1 !important;
 }
 [data-testid="stMainBlockContainer"] {
     padding-bottom: 75vh !important;
@@ -85,7 +83,7 @@ def get_drive_service():
     )
     return build("drive", "v3", credentials=creds, cache_discovery=False)
 
-@st.cache_data(ttl=600, show_spinner="구글 드라이브 매뉴얼 목록 불러오는 중...")
+@st.cache_data(ttl=600, show_spinner=False)
 def get_drive_pdfs(root_folder_id):
     """구글 드라이브 폴더 및 하위 폴더의 모든 PDF를 {상대경로: 파일ID} 딕셔너리로 수집"""
     service = get_drive_service()
