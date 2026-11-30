@@ -17,8 +17,8 @@ def render_login_gate() -> bool:
     if st.session_state.get("authenticated", False):
         return True
 
-    st.subheader("한단제어기술 FTI 기술지원 로그인")
-    st.caption("기존 등록 사용자는 이메일 주소만 입력하면 바로 접속됩니다. (최초 신청 시 회사명·사용자 이름 필수, 30일마다 재인증)")
+    st.subheader("한단제어기술 인공지능 기술지원 로그인")
+    st.caption("기존 등록 사용자는 이메일 주소만 입력하면 바로 접속됩니다. (최초 신청 시 회사명·사용자 이름·전화번호 확인, 30일마다 재인증)")
 
     st.session_state.setdefault("otp_sent", False)
     st.session_state.setdefault("pending_email", "")
@@ -27,6 +27,7 @@ def render_login_gate() -> bool:
     st.session_state.setdefault("company_hint", "")
     st.session_state.setdefault("input_company", "")
     st.session_state.setdefault("input_user_name", "")
+    st.session_state.setdefault("input_phone", "")
 
     email = st.text_input(
         "회사 이메일 주소",
@@ -46,9 +47,15 @@ def render_login_gate() -> bool:
             value=st.session_state["input_user_name"],
             placeholder="예: 홍길동",
         ).strip()
+        phone_input = st.text_input(
+            "전화번호",
+            value=st.session_state["input_phone"],
+            placeholder="예: 010-1234-5678",
+        ).strip()
 
         st.session_state["input_company"] = company_input
         st.session_state["input_user_name"] = user_name_input
+        st.session_state["input_phone"] = phone_input
 
         if st.button("접속 / 인증번호 받기", type="primary", use_container_width=True):
             if not email or "@" not in email:
@@ -67,6 +74,7 @@ def render_login_gate() -> bool:
                 st.session_state["user_email"] = res.get("email", email)
                 st.session_state["user_company"] = res.get("company", company_input)
                 st.session_state["user_name"] = res.get("user_name", user_name_input)
+                st.session_state["user_phone"] = res.get("phone", phone_input)
                 st.session_state["allowed_products"] = res.get("allowed_products", "HANDAN")
                 st.session_state["expire_date"] = res.get("expire_date", "")
                 st.rerun()
@@ -85,14 +93,14 @@ def render_login_gate() -> bool:
 
         company = st.session_state["company_hint"] or st.session_state["input_company"]
         user_name = st.session_state["input_user_name"]
-        phone = ""
+        phone = st.session_state["input_phone"]
 
         if st.session_state["is_new_user"] and not st.session_state["is_contract_domain"]:
             st.markdown("---")
             st.caption("최초 10일 무료 체험 신청 정보를 확인해 주세요. (회사명과 사용자 이름은 필수입니다.)")
             company = st.text_input("회사명 *", value=company, placeholder="예: (주)한단기계").strip()
             user_name = st.text_input("사용자 이름 *", value=user_name, placeholder="예: 홍길동").strip()
-            phone = st.text_input("연락처", placeholder="예: 010-1234-5678").strip()
+            phone = st.text_input("전화번호", value=phone, placeholder="예: 010-1234-5678").strip()
 
         col1, col2 = st.columns([3, 1])
         with col1:
@@ -129,6 +137,7 @@ def render_login_gate() -> bool:
                 st.session_state["user_email"] = res.get("email", st.session_state["pending_email"])
                 st.session_state["user_company"] = res.get("company", combined_company)
                 st.session_state["user_name"] = res.get("user_name", user_name)
+                st.session_state["user_phone"] = res.get("phone", phone)
                 st.session_state["allowed_products"] = res.get("allowed_products", "HANDAN")
                 st.session_state["expire_date"] = res.get("expire_date", "")
                 st.session_state["otp_sent"] = False
