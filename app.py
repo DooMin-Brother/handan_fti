@@ -1035,7 +1035,7 @@ raw_prompt = st.chat_input(
 )
 
 def scroll_to_message(msg_index):
-    """실제 스크롤 영역을 자동 탐색해 방금 한 질문을 화면 최상단에 고정"""
+    """방금 한 질문을 위쪽으로 끌어올리고, 답변은 아래로 차분히 깔리도록 스크롤을 1회만 맞춤"""
     import time
     nonce = time.time_ns()
     components.html(f"""
@@ -1043,11 +1043,15 @@ def scroll_to_message(msg_index):
     // nonce: {nonce}
     (function() {{
         let tries = 0;
+        let done = false;
         let userScrolled = false;
         const pWin = window.parent;
         const doc = pWin.document;
 
-        const stopScroll = () => {{ userScrolled = true; }};
+        const stopScroll = () => {{
+            userScrolled = true;
+            done = true;
+        }};
         pWin.addEventListener('wheel', stopScroll, {{ once: true, passive: true, capture: true }});
         pWin.addEventListener('touchstart', stopScroll, {{ once: true, passive: true, capture: true }});
 
@@ -1065,7 +1069,7 @@ def scroll_to_message(msg_index):
 
         const timer = setInterval(() => {{
             tries++;
-            if (userScrolled || tries > 15) {{
+            if (done || userScrolled || tries > 10) {{
                 clearInterval(timer);
                 return;
             }}
@@ -1075,10 +1079,12 @@ def scroll_to_message(msg_index):
                 const scroller = getScrollContainer(target);
                 const sRect = scroller.getBoundingClientRect ? scroller.getBoundingClientRect() : {{ top: 0 }};
                 const tRect = target.getBoundingClientRect();
-                const topPos = scroller.scrollTop + (tRect.top - sRect.top) - 80;
-                scroller.scrollTop = Math.max(0, topPos);
+                const topPos = scroller.scrollTop + (tRect.top - sRect.top) - 72;
+                scroller.scrollTo({{ top: Math.max(0, topPos), behavior: 'instant' }});
+                done = true;
+                clearInterval(timer);
             }}
-        }}, 100);
+        }}, 80);
     }})();
     </script>
     """, height=0)
