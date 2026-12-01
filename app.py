@@ -409,6 +409,24 @@ else:
         for p in all_pdfs
     ]
 
+if "selected_folders" not in st.session_state:
+    st.session_state.selected_folders = []
+
+# 실제 Google Drive 폴더명과 일치하는 대표 폴더 4개 (필요에 따라 조정)
+quick_folders = ["미쓰비시", "Inovance", "Bosch Rexroth", "STÖBER"]
+
+# all_pdfs가 "폴더명/파일명.pdf" 또는 "파일명.pdf" 형태일 때 폴더명 분리
+if "pdf_records" in locals() and isinstance(pdf_records, list) and pdf_records:
+    normalized_records = pdf_records
+else:
+    normalized_records = [
+        {
+            "name": p,
+            "folder": p.split("/", 1)[0] if "/" in p else "기타"
+        }
+        for p in all_pdfs
+    ]
+
 with st.sidebar:
     st.markdown("---")
     source_badge = "☁️ Google Drive" if drive_mode else "💻 로컬"
