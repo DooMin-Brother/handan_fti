@@ -2,8 +2,8 @@ name: Keep Streamlit App Awake
 
 on:
   schedule:
-    # 매 6시간마다 실행 (UTC 0, 6, 12, 18시 -> 한국시간 KST 09:00, 15:00, 21:00, 03:00)
-    - cron: '0 */6 * * *'
+    # 매 6시간마다 실행 (UTC 3, 9, 15, 21시 -> 한국시간 KST 12:00, 18:00, 24:00, 06:00)
+    - cron: '0 3,9,15,21 * * *'
   workflow_dispatch: # 수동 실행 버튼 지원
 
 jobs:
@@ -12,5 +12,5 @@ jobs:
     steps:
       - name: Ping Streamlit App
         run: |
-          curl -fsSL --max-time 30 "https://handanfti-cwxqzeavcepm6bf3eek8rm.streamlit.app" > /dev/null
-          echo "Pinged successfully at $(date -u)"
+          code=$(curl -sSL --max-redirs 5 --max-time 30 -o /dev/null -w "%{http_code}" "https://handanfti-cwxqzeavcepm6bf3eek8rm.streamlit.app" || true)
+          echo "HTTP status: $code at $(date -u)"
