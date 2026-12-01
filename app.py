@@ -397,8 +397,12 @@ with st.sidebar:
     st.markdown(f"### 📚 원문 PDF 매뉴얼 ({len(all_pdfs)}개 인식 · {source_badge})")
     if drive_error:
         st.warning(f"드라이브 연동 오류: {drive_error}")
-    if drive_mode and st.button("🔄 매뉴얼 목록 새로고침", use_container_width=True):
-        get_drive_pdfs.clear()
+    if drive_mode and st.button("🔄 매뉴얼 목록 새로고침", use_container_width=True, key="btn_refresh_pdfs"):
+        with st.spinner("Google Drive 매뉴얼 목록을 다시 불러오는 중..."):
+            get_drive_pdfs.clear()
+            # 만약 Drive 클라이언트/세션 캐시도 함께 쓰면 아래 줄도 함께 초기화
+            # st.session_state.pop("drive_pdfs_cache", None)
+            st.toast("매뉴얼 목록 캐시를 초기화했습니다. 다시 불러옵니다.", icon="🔄")
         st.rerun()
     selected_pdfs = st.multiselect(
         "특정 매뉴얼만 검색 (비워두면 AI가 자동 선택)",
