@@ -409,23 +409,39 @@ else:
         for p in all_pdfs
     ]
 
-if "selected_folders" not in st.session_state:
-    st.session_state.selected_folders = []
+def _extract_folder_levels(pdf_item, records_map: dict | None = None) -> tuple[str, list[str]]:
+    if isinstance(pdf_item, dict):
+        name = pdf_item.get("name", "")
+        levels = pdf_item.get("levels")
+        if levels:
+            clean_levels = [str(x).strip() for x in levels if str(x).strip()][:4]
+            return name, clean_levels
+        raw_path = pdf_item.get("path") or name
+    else:
+        name = str(pdf_item)
+        if records_map and name in records_map and records_map[name].get("levels"):
+            clean_levels = [str(x).strip() for x in records_map[name]["levels"] if str(x).strip()][:4]
+            return name, clean_levels
+        raw_path = records_map[name].get("path") if (records_map and name in records_map) else name
 
-# 실제 Google Drive 폴더명과 일치하는 대표 폴더 4개 (필요에 따라 조정)
-quick_folders = ["미쓰비시", "Inovance", "Bosch Rexroth", "STÖBER"]
+    parts = [p.strip() for p in str(raw_path).split("/") if p.strip()]
+    folders = parts[:-1] if parts and parts[-1].lower().endswith(".pdf") else parts
+    return name, folders[:4]
 
-# all_pdfs가 "폴더명/파일명.pdf" 또는 "파일명.pdf" 형태일 때 폴더명 분리
-if "pdf_records" in locals() and isinstance(pdf_records, list) and pdf_records:
-    normalized_records = pdf_records
-else:
-    normalized_records = [
-        {
-            "name": p,
-            "folder": p.split("/", 1)[0] if "/" in p else "기타"
-        }
-        for p in all_pdfs
-    ]
+
+_records_map = {}
+if "pdf_records" in locals() and isinstance(pdf_records, list):
+    for _r in pdf_records:
+        if isinstance(_r, dict) and _r.get("name"):
+            _records_map[_r["name"]] = _r
+
+parsed_manuals = []
+for _p in all_pdfs:
+    _fname, _levels = _extract_folder_levels(_p, _records_map)
+    parsed_manuals.append({
+        "name": _fname,
+        "levels": _levels,
+    })
 
 with st.sidebar:
     st.markdown("---")
@@ -435,48 +451,68 @@ with st.sidebar:
     if drive_error:
         st.warning(f"드라이브 연동 오류: {drive_error}")
 
-    # 1) 자주 쓰는 폴더 빠른 선택 버튼
-    st.caption("빠른 폴더 선택")
-    btn_cols = st.columns(len(quick_folders))
-    for idx, folder_name in enumerate(quick_folders):
-        is_active = st.session_state.selected_folders == [folder_name]
-        label = f"✓ {folder_name}" if is_active else folder_name
-        if btn_cols[idx].button(label, key=f"quick_folder_{folder_name}", use_container_width=True):
-            st.session_state.selected_folders = [] if is_active else [folder_name]
-            st.rerun()
+    st.markdown("**매뉴얼 폴더 선택**")
 
-    # 2) 매뉴얼 폴더 선택 (1개 또는 여러 폴더 선택 가능)
-    all_folders = sorted({
-        rec.get("folder", "기타")
-        for rec in normalized_records
-        if rec.get("folder")
-    })
-    valid_defaults = [f for f in st.session_state.selected_folders if f in all_folders]
+    current_pool = parsed_manuals
+    chosen_folder_path: list[str] = []
+    reached_leaf_folder = False
 
-    selected_folders = st.multiselect(
-        "매뉴얼 폴더 선택 (비워두면 전체 폴더)",
-        options=all_folders,
-        default=valid_defaults,
-        key="folder_multiselect",
-        help="폴더를 고르면 해당 폴더 내 매뉴얼만 후보로 좁혀 검색 범위를 줄입니다."
-    )
-    st.session_state.selected_folders = selected_folders
-
-    # 3) 선택된 폴더 기준 후보 PDF 필터링
-    if selected_folders:
-        candidate_pdfs = [
-            rec["name"] for rec in normalized_records if rec.get("folder") in selected_folders
+    for depth in range(4):
+        step_num = depth + 1
+        matched_at_depth = [
+            m for m in current_pool
+            if len(m["levels"]) > depth and m["levels"][:depth] == chosen_folder_path
         ]
-    else:
-        candidate_pdfs = all_pdfs
+        folder_options = sorted({
+            m["levels"][depth] for m in matched_at_depth if m["levels"][depth]
+        })
+
+        if not folder_options:
+            reached_leaf_folder = True
+            break
+
+        selected_step_folder = st.selectbox(
+            f"{step_num}차 선택 (폴더)",
+            options=["전체"] + folder_options,
+            key=f"folder_step_{step_num}_{'_'.join(chosen_folder_path) or 'root'}",
+            help=f"{step_num}차 폴더를 선택합니다. 하위 폴더가 없으면 다음 차수는 표시되지 않습니다."
+        )
+
+        if selected_step_folder == "전체":
+            current_pool = [
+                m for m in current_pool
+                if m["levels"][:len(chosen_folder_path)] == chosen_folder_path
+            ]
+            break
+
+        chosen_folder_path.append(selected_step_folder)
+        current_pool = [
+            m for m in matched_at_depth if m["levels"][depth] == selected_step_folder
+        ]
+
+        next_depth = depth + 1
+        has_next_subfolders = False
+        if next_depth < 4:
+            has_next_subfolders = any(
+                len(m["levels"]) > next_depth and m["levels"][:next_depth] == chosen_folder_path
+                for m in current_pool
+            )
+        if not has_next_subfolders:
+            reached_leaf_folder = True
+            break
+
+    candidate_pdfs = [m["name"] for m in current_pool]
+
+    final_folder_label = " > ".join(chosen_folder_path) if chosen_folder_path else "전체 폴더"
+    leaf_badge = " · 마지막 폴더" if reached_leaf_folder else ""
+    st.caption(f"선택 폴더: **{final_folder_label}**{leaf_badge} ({len(candidate_pdfs)}개)")
 
     selected_pdfs = st.multiselect(
-        "특정 매뉴얼만 검색 (비워두면 AI가 자동 선택)",
+        "특정 매뉴얼만 검색 (세부 선택 · 비워두면 폴더 내 자동 선택)",
         options=candidate_pdfs,
-        help="선택된 폴더 내 매뉴얼 중 특정 파일만 지정합니다."
+        help="선택된 폴더 안의 매뉴얼 파일만 표시됩니다."
     )
 
-    # 4) 관리자(내부 실무진) 전용 매뉴얼 목록 새로고침
     is_admin_user = bool(locals().get("is_admin", False))
     if drive_mode and is_admin_user:
         if st.button("🔄 매뉴얼 목록 새로고침", use_container_width=True, key="btn_refresh_pdfs"):
