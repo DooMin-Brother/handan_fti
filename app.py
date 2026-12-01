@@ -577,7 +577,7 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
         slice_bytes, ref_info = None, []
     else:
         t1 = time.perf_counter()
-        search_targets = list(selected_pdfs) if selected_pdfs else pick_pdfs_with_ai(prompt, all_pdfs, key)
+        search_targets = list(selected_pdfs) if selected_pdfs else pick_pdfs_with_ai(prompt, candidate_pdfs, key)
         t_pick = time.perf_counter() - t1
 
         t2 = time.perf_counter()
