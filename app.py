@@ -571,12 +571,20 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
     prompt = apply_stt_correction(prompt)
 
     # 사이드바에서 만든 선택 폴더 경로 변수명(예: selected_folder_path)에 맞춰 사용
-    folder_label = (selected_folder_path or "").strip()
+    selected_folder_path = (
+        locals().get("selected_folder_path")
+        or globals().get("selected_folder_path")
+        or st.session_state.get("selected_folder_path")
+        or ""
+    )
+    folder_label = str(selected_folder_path).strip()
+
     search_prompt = (
         f"[선택된 매뉴얼 폴더: {folder_label} | 해당 폴더/제조사 기준으로만 답변]\n{prompt}"
         if folder_label
         else prompt
     )
+    parts.append({"text": search_prompt})
 
     has_en_keyword = bool(re.search(r'[A-Za-z]{2,}', prompt))
     t_pick = 0.0
