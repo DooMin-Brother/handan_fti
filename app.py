@@ -1187,20 +1187,22 @@ if raw_prompt:
         with st.spinner(spinner_msg):
             answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
 
-        # 1. answer_text 끝에 붙은 '원문 PDF 발췌 참조'나 '파일선택 ... AI응답 ...' 줄이 있다면 분리
+        # 1. answer_text에서 '원문 PDF 발췌 참조'와 '소요시간(파일선택 / AI응답 / ⏱)' 줄을 분리
         lines = answer_text.splitlines()
         footer_lines = [
             ln for ln in lines
-            if ln.strip().startswith(("원문 PDF 발췌 참조", "파일선택", "⏱"))
+            if any(k in ln for k in ("원문 PDF 발췌 참조", "매뉴얼 내 일치 페이지 없음", "파일선택", "AI응답", "⏱"))
         ]
         body_lines = [
             ln for ln in lines
-            if ln.strip() not in {x.strip() for x in footer_lines}
+            if ln not in footer_lines and ln.strip() != "---"
         ]
         clean_body = "\n".join(body_lines).strip()
-        header_meta = " | ".join(x.strip() for x in footer_lines if x.strip())
+        header_meta = "<br>".join(
+            x.strip().replace("`", "") for x in footer_lines if x.strip()
+        )
 
-        # 2. 답변 최상단 헤드 박스 영역 먼저 출력
+        # 2. 답변 최상단 헤드 박스 영역 먼저 출력 (원문 참조 + 소요시간 함께 표시)
         st.markdown(
             """
             <style>
@@ -1212,7 +1214,7 @@ if raw_prompt:
                 border-radius: 6px;
                 margin-bottom: 14px;
                 font-size: 0.92rem;
-                line-height: 1.5;
+                line-height: 1.6;
             }
             </style>
             """,
