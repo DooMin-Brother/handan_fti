@@ -1200,18 +1200,19 @@ if raw_prompt:
         clean_body = "\n".join(body_lines).strip()
         header_meta = " | ".join(x.strip() for x in footer_lines if x.strip())
 
-        # 2. 상단 고정(sticky) 헤드 영역 먼저 출력 (답변이 길어도 위에 고정)
+        # 2. 답변 최상단 헤드 박스 영역 먼저 출력
         st.markdown(
             """
             <style>
-            .fti-sticky-head {
-                position: sticky;
-                top: 0;
-                z-index: 10;
-                background-color: #ffffff;
-                padding: 8px 12px;
-                border-bottom: 1px solid #e5e7eb;
-                margin-bottom: 10px;
+            .fti-top-head {
+                background-color: #f8fafc;
+                padding: 10px 14px;
+                border: 1px solid #e2e8f0;
+                border-left: 4px solid #2563eb;
+                border-radius: 6px;
+                margin-bottom: 14px;
+                font-size: 0.92rem;
+                line-height: 1.5;
             }
             </style>
             """,
@@ -1220,7 +1221,7 @@ if raw_prompt:
 
         if header_meta:
             st.markdown(
-                f'<div class="fti-sticky-head">📌 {header_meta}</div>',
+                f'<div class="fti-top-head">📌 {header_meta}</div>',
                 unsafe_allow_html=True,
             )
 
