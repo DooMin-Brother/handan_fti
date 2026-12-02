@@ -675,13 +675,15 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
             t_api = time.perf_counter() - t3
             t_total = time.perf_counter() - t0
 
-            ref_tag = (
-                f"\n\n---\n📚 **원문 PDF 발췌 참조:** {' / '.join(ref_info)}"
-                if ref_info
-                else "\n\n---\n⚠️ **매뉴얼 내 일치 페이지 없음 (일반 지식 답변)**"
-            )
-            time_tag = f"\n\n⏱️ `파일선택 {t_pick:.1f}초 | 발췌 {t_slice:.1f}초 | AI응답 {t_api:.1f}초 (합계 {t_total:.1f}초)`"
-            return answer + ref_tag + time_tag
+            header_tag = ""
+            if ref_info:
+                header_tag += f"📚 **원문 PDF 발췌 참조:** {' / '.join(ref_info)}\n\n"
+            else:
+                header_tag += "⚠️ **매뉴얼 내 일치 페이지 없음 (일반 지식 답변)**\n\n"
+
+            header_tag += f"⏱️ `파일선택 {t_pick:.1f}초 | 발췌 {t_slice:.1f}초 | AI응답 {t_api:.1f}초 (합계 {t_total:.1f}초)`\n\n---\n\n"
+            return header_tag + answer
+
     except urllib.error.HTTPError as e:
         err_msg = e.read().decode("utf-8")
         return f"❌ API 호출 오류 (HTTP {e.code}): {err_msg}"
@@ -1185,7 +1187,45 @@ if raw_prompt:
         with st.spinner(spinner_msg):
             answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
 
-        st.markdown(answer_text)
+        # 1. answer_text 끝에 붙은 '원문 PDF 발췌 참조'나 '파일선택 ... AI응답 ...' 줄이 있다면 분리
+        lines = answer_text.splitlines()
+        footer_lines = [
+            ln for ln in lines
+            if ln.strip().startswith(("원문 PDF 발췌 참조", "파일선택", "⏱"))
+        ]
+        body_lines = [
+            ln for ln in lines
+            if ln.strip() not in {x.strip() for x in footer_lines}
+        ]
+        clean_body = "\n".join(body_lines).strip()
+        header_meta = " | ".join(x.strip() for x in footer_lines if x.strip())
+
+        # 2. 상단 고정(sticky) 헤드 영역 먼저 출력 (답변이 길어도 위에 고정)
+        st.markdown(
+            """
+            <style>
+            .fti-sticky-head {
+                position: sticky;
+                top: 0;
+                z-index: 10;
+                background-color: #ffffff;
+                padding: 8px 12px;
+                border-bottom: 1px solid #e5e7eb;
+                margin-bottom: 10px;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        if header_meta:
+            st.markdown(
+                f'<div class="fti-sticky-head">📌 {header_meta}</div>',
+                unsafe_allow_html=True,
+            )
+
+        # 3. 그 아래에 상세 본문 출력
+        st.markdown(clean_body)
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
         scroll_to_message(user_msg_idx)
 
