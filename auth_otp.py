@@ -125,7 +125,7 @@ def render_login_gate() -> bool:
             )
             st.caption("최초 이용 신청 시 회사명과 사용자 이름을 입력한 뒤 이메일 인증번호를 받아 주세요.")
             reg_email = st.text_input(
-                "회사 이메일 주소 *",
+                "사용자 이메일 주소 *",
                 value=st.session_state["pending_email"],
                 placeholder="example@company.co.kr",
                 key="reg_email_input",
