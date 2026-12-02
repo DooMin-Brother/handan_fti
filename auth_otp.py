@@ -451,3 +451,5 @@ def render_auth_gate() -> bool:
                 st.rerun()
 
     return False
+
+render_login_gate = render_auth_gate
