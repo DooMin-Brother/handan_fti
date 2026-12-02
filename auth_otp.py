@@ -82,7 +82,7 @@ def render_login_gate() -> bool:
         with tab_login:
             st.caption("기존 등록 사용자는 이메일 주소만 입력하면 바로 접속됩니다. (30일 경과 시 재인증)")
             login_email = st.text_input(
-                "회사 이메일 주소",
+                "사용자 이메일 주소",
                 value=st.session_state["pending_email"],
                 placeholder="example@company.co.kr",
                 key="login_email_input",
