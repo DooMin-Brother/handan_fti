@@ -55,7 +55,7 @@ if not render_login_gate():
 # Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
 api_key = st.secrets.get("GEMINI_API_KEY", "")
 with st.sidebar:
-    st.markdown("### 📞 한단제어기술 연락처")
+    st.markdown("### 📞 문의 안내")
     st.markdown(
         """
 - **전화:** `031-478-4970`
