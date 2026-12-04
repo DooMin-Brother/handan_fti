@@ -52,14 +52,16 @@ div:has(> iframe[height="0"]) {
 if not render_login_gate():
     st.stop()
 
-# Streamlit Secrets에서 API 키 자동 로드 (없으면 사이드바에서 직접 입력)
-default_api_key = st.secrets.get("GEMINI_API_KEY", "")
+# Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
+api_key = st.secrets.get("GEMINI_API_KEY", "")
 with st.sidebar:
-    st.header("⚙️ 설정")
-    api_key = st.text_input(
-        "Gemini API 키",
-        value=default_api_key,
-        type="password"
+    st.markdown("### 📞 한단제어기술 연락처")
+    st.markdown(
+        """
+- **전화:** `031-478-4970`
+- **이메일:** `handancity@handancity.co.kr`
+- **홈페이지:** `www.handancity.co.kr`
+        """
     )
 
 # 로컬 폴백 폴더 (Secrets가 없는 로컬 테스트용)
