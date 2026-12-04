@@ -901,6 +901,74 @@ for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
+back_guard_html = """
+<script>
+(function() {
+    const win = window.parent;
+    if (!win || win._ftiBackGuardInstalled) return;
+    win._ftiBackGuardInstalled = true;
+
+    let lastBackTime = 0;
+    const EXIT_WINDOW_MS = 3000;
+
+    function pushGuardState() {
+        try {
+            win.history.pushState({ ftiGuard: true, ts: Date.now() }, '', win.location.href);
+        } catch (e) {}
+    }
+
+    function showExitToast(msg) {
+        try {
+            const doc = win.document;
+            let toast = doc.getElementById('fti-back-toast');
+            if (!toast) {
+                toast = doc.createElement('div');
+                toast.id = 'fti-back-toast';
+                toast.style.cssText = [
+                    'position:fixed',
+                    'bottom:88px',
+                    'left:50%',
+                    'transform:translateX(-50%)',
+                    'background:rgba(30,30,30,0.94)',
+                    'color:#fff',
+                    'padding:10px 14px',
+                    'border-radius:8px',
+                    'font-size:13px',
+                    'font-weight:bold',
+                    'z-index:99999',
+                    'box-shadow:0 4px 12px rgba(0,0,0,0.35)',
+                    'pointer-events:none',
+                    'text-align:center',
+                    'max-width:85vw'
+                ].join(';');
+                doc.body.appendChild(toast);
+            }
+            toast.innerText = msg;
+            toast.style.display = 'block';
+            clearTimeout(win._ftiBackToastTimer);
+            win._ftiBackToastTimer = setTimeout(() => {
+                toast.style.display = 'none';
+            }, EXIT_WINDOW_MS);
+        } catch (e) {}
+    }
+
+    pushGuardState();
+
+    win.addEventListener('popstate', function() {
+        const now = Date.now();
+        if (now - lastBackTime <= EXIT_WINDOW_MS) {
+            lastBackTime = 0;
+            return;
+        }
+        lastBackTime = now;
+        pushGuardState();
+        showExitToast('뒤로가기를 한 번 더 누르면 FTI를 나갑니다.');
+    });
+})();
+</script>
+"""
+components.html(back_guard_html, height=0)
+
 # ---------------------------------------------------------
 # [4] 질문 처리, FTI 대답 생성 및 1.2배속 TTS 출력
 # ---------------------------------------------------------
