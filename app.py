@@ -954,7 +954,36 @@ back_guard_html = """
 
     pushGuardState();
 
+    function closeSidebarIfOpen() {
+        try {
+            const doc = win.document;
+            const sidebar = doc.querySelector('section[data-testid="stSidebar"]');
+            if (!sidebar) return false;
+            const rect = sidebar.getBoundingClientRect();
+            const isOpen = rect.width > 50 && rect.right > 50;
+            if (!isOpen) return false;
+
+            const collapseBtn =
+                doc.querySelector('button[data-testid="stSidebarCollapseButton"]') ||
+                doc.querySelector('[data-testid="stSidebar"] button[aria-label*="Close"]') ||
+                doc.querySelector('[data-testid="stSidebar"] button[aria-label*="닫기"]') ||
+                doc.querySelector('[data-testid="stSidebar"] button');
+
+            if (collapseBtn) {
+                collapseBtn.click();
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
     win.addEventListener('popstate', function() {
+        const closedSidebar = closeSidebarIfOpen();
+        if (closedSidebar) {
+            pushGuardState();
+            return;
+        }
+
         const now = Date.now();
         if (now - lastBackTime <= EXIT_WINDOW_MS) {
             lastBackTime = 0;
