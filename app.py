@@ -42,9 +42,20 @@ div:has(> iframe[height="0"]) {
 [data-testid="stAppViewContainer"], [data-testid="stMain"] {
     overflow-anchor: none !important;
 }
-}
 [data-testid="stMainBlockContainer"] {
     padding-bottom: 75vh !important;
+}
+/* 사이드바 섹션·구분선 간격 축소 */
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: 0.45rem !important;
+}
+section[data-testid="stSidebar"] hr {
+    margin: 0.5rem 0 !important;
+}
+section[data-testid="stSidebar"] h3 {
+    margin-top: 0.2rem !important;
+    margin-bottom: 0.25rem !important;
+    padding-top: 0 !important;
 }
 </style>
 """, unsafe_allow_html=True)
