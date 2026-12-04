@@ -691,7 +691,7 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
         return f"❌ 통신 중 오류가 발생했습니다: {str(e)}"
 
 # ---------------------------------------------------------
-# [2] 백쿼트(`) 키 핸즈프리 음성 제어 (좌측 사이드바 고정 + 알림음)
+# [2] 백쿼트(`) 키 + 모바일 터치 핸즈프리 음성 제어
 # ---------------------------------------------------------
 with st.sidebar:
     st.markdown("---")
@@ -702,19 +702,36 @@ with st.sidebar:
         <div id="status-banner" style="font-weight: bold; font-size: 13px; color: #ff6b6b; margin-bottom: 8px; line-height: 1.4;">
             🔴 대기 중 (`키 1회: 시작 / 2회: 전송)
         </div>
-        <div id="live-transcript" style="min-height: 48px; max-height: 85px; overflow-y: auto; background-color: #2d2d2d; padding: 8px; border-radius: 6px; color: #ffffff; font-size: 13px; font-weight: bold; line-height: 1.4;">
+        <div id="live-transcript" style="min-height: 44px; max-height: 80px; overflow-y: auto; background-color: #2d2d2d; padding: 8px; border-radius: 6px; color: #ffffff; font-size: 13px; font-weight: bold; line-height: 1.4; margin-bottom: 8px;">
             대기 중...
         </div>
+        <button id="voice-toggle-btn" type="button" onclick="toggleVoice()"
+            style="width: 100%; padding: 9px 10px; border: none; border-radius: 6px; font-size: 13px; font-weight: bold; cursor: pointer; background-color: #2b8a3e; color: #ffffff; touch-action: manipulation;">
+            🎙️ 음성 시작
+        </button>
     </div>
 
     <script>
     const statusBanner = document.getElementById('status-banner');
     const liveTranscript = document.getElementById('live-transcript');
+    const voiceBtn = document.getElementById('voice-toggle-btn');
     const parentDoc = window.parent.document;
 
     let recognizing = false;
     let recognition = null;
     let accumulatedText = '';
+    let isVoiceActive = false;
+
+    function updateVoiceButtonUI(active) {
+        if (!voiceBtn) return;
+        if (active) {
+            voiceBtn.innerText = '⏹️ 음성 중지·전송';
+            voiceBtn.style.backgroundColor = '#c92a2a';
+        } else {
+            voiceBtn.innerText = '🎙️ 음성 시작';
+            voiceBtn.style.backgroundColor = '#2b8a3e';
+        }
+    }
 
     function playBeep(type) {
         try {
@@ -759,10 +776,12 @@ with st.sidebar:
 
         recognition.onstart = function() {
             recognizing = true;
+            isVoiceActive = true;
             accumulatedText = '';
             liveTranscript.innerText = '말씀해 주세요...';
             statusBanner.style.color = '#51cf66';
-            statusBanner.innerText = "🟢 음성모드 시작됨 (`키로 전송)";
+            statusBanner.innerText = "🟢 음성모드 시작됨 (`키 또는 버튼으로 전송)";
+            updateVoiceButtonUI(true);
         };
 
         recognition.onresult = function(event) {
@@ -781,10 +800,16 @@ with st.sidebar:
 
         recognition.onerror = function(event) {
             console.error("Speech recognition error", event.error);
+            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                statusBanner.style.color = '#ffa94d';
+                statusBanner.innerText = "⚠️ 마이크 권한이 필요합니다. (폰 키보드 마이크 또는 + 첨부 가능)";
+            }
         };
 
         recognition.onend = function() {
             recognizing = false;
+            isVoiceActive = false;
+            updateVoiceButtonUI(false);
             statusBanner.style.color = '#ff6b6b';
             statusBanner.innerText = "🔴 대기 중 (`키 1회: 시작 / 2회: 전송)";
 
@@ -801,14 +826,14 @@ with st.sidebar:
 
     function submitToStreamlitChat(text) {
         if (!text || text === '대기 중...' || text === '말씀해 주세요...') return;
-        
+
         const chatInput = parentDoc.querySelector('textarea[data-testid="stChatInputTextArea"]');
         if (chatInput) {
             chatInput.focus();
             const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, "value").set;
             nativeInputValueSetter.call(chatInput, "[VOICE] " + text);
             chatInput.dispatchEvent(new window.parent.Event('input', { bubbles: true }));
-            
+
             setTimeout(() => {
                 const submitBtn = parentDoc.querySelector('button[data-testid="stChatInputSubmitButton"]');
                 if (submitBtn && !submitBtn.disabled) {
@@ -822,31 +847,34 @@ with st.sidebar:
         }
     }
 
-    let isVoiceActive = false;
+    function toggleVoice() {
+        if (!isVoiceActive) {
+            isVoiceActive = true;
+            updateVoiceButtonUI(true);
+            playBeep('start');
+            if ('speechSynthesis' in window.parent) {
+                window.parent.speechSynthesis.cancel();
+            }
+            if (recognition) {
+                try { recognition.start(); } catch(e) {}
+            }
+        } else {
+            isVoiceActive = false;
+            updateVoiceButtonUI(false);
+            playBeep('end');
+            window._pendingVoiceSubmit = true;
+            if (recognition) {
+                try { recognition.stop(); } catch(e) {}
+            }
+        }
+    }
 
     function handleBackquote(event) {
         if (event.code === 'Backquote' || event.key === '`') {
             event.preventDefault();
             event.stopPropagation();
             if (event.repeat) return;
-
-            if (!isVoiceActive) {
-                isVoiceActive = true;
-                playBeep('start');
-                if ('speechSynthesis' in window.parent) {
-                    window.parent.speechSynthesis.cancel();
-                }
-                if (recognition) {
-                    try { recognition.start(); } catch(e) {}
-                }
-            } else {
-                isVoiceActive = false;
-                playBeep('end');
-                window._pendingVoiceSubmit = true;
-                if (recognition) {
-                    try { recognition.stop(); } catch(e) {}
-                }
-            }
+            toggleVoice();
         }
     }
 
@@ -859,8 +887,7 @@ with st.sidebar:
     parentDoc.addEventListener('keydown', handleBackquote, true);
     </script>
     """
-    components.html(stt_html, height=130)
-
+    components.html(stt_html, height=175)
 # ---------------------------------------------------------
 # [3] 이전 대화 기록 화면 출력
 # ---------------------------------------------------------
