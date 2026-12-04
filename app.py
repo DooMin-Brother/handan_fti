@@ -28,7 +28,7 @@ except ImportError:
     HAS_GDRIVE = False
 
 st.set_page_config(page_title="한단제어기술 인공지능 기술지원", page_icon="⚙️", layout="wide")
-
+st.title("한단제어기술 인공지능 기술지원")
 st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
 
 st.markdown("""
