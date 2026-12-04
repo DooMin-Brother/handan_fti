@@ -904,11 +904,12 @@ back_guard_html = """
 <script>
 (function() {
     const win = window.parent;
-    if (!win || win._ftiBackGuardInstalled) return;
-    win._ftiBackGuardInstalled = true;
+    if (!win) return;
 
-    let lastBackTime = 0;
     const EXIT_WINDOW_MS = 3000;
+    if (typeof win._ftiLastBackTime !== 'number') {
+        win._ftiLastBackTime = 0;
+    }
 
     function pushGuardState() {
         try {
@@ -951,8 +952,6 @@ back_guard_html = """
         } catch (e) {}
     }
 
-    pushGuardState();
-
     function closeSidebarIfOpen() {
         try {
             const doc = win.document;
@@ -976,22 +975,31 @@ back_guard_html = """
         return false;
     }
 
-    win.addEventListener('popstate', function() {
-        const closedSidebar = closeSidebarIfOpen();
-        if (closedSidebar) {
-            pushGuardState();
-            return;
-        }
+    if (!win._ftiBackGuardInstalled) {
+        win._ftiBackGuardInstalled = true;
 
-        const now = Date.now();
-        if (now - lastBackTime <= EXIT_WINDOW_MS) {
-            lastBackTime = 0;
-            return;
-        }
-        lastBackTime = now;
-        pushGuardState();
-        showExitToast('뒤로가기를 한 번 더 누르면 FTI를 나갑니다.');
-    });
+        win.addEventListener('popstate', function() {
+            const closedSidebar = closeSidebarIfOpen();
+            if (closedSidebar) {
+                pushGuardState();
+                return;
+            }
+
+            const now = Date.now();
+            if (now - win._ftiLastBackTime <= EXIT_WINDOW_MS) {
+                win._ftiLastBackTime = 0;
+                win.history.back();
+                return;
+            }
+
+            win._ftiLastBackTime = now;
+            pushGuardState();
+            showExitToast('뒤로가기를 한 번 더 누르면 FTI를 나갑니다.');
+        });
+    }
+
+    // Streamlit 재렌더링 시에도 가드 상태가 1단계 이상 유지되도록 보강
+    setTimeout(pushGuardState, 100);
 })();
 </script>
 """
