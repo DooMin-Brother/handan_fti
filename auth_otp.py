@@ -76,8 +76,6 @@ def render_auth_gate() -> bool:
     if st.session_state.get("authenticated"):
         return True
 
-    st.title("한단제어기술 인공지능 기술지원")
-
     if not st.session_state["otp_sent"]:
         tab_login, tab_free, tab_membership = st.tabs(
             ["등록 사용자 접속", "무료 사용 등록", "연간 멤버십 등록"]
