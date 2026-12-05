@@ -1479,158 +1479,156 @@ if raw_prompt:
             )
 
         # 3. 그 아래에 상세 본문 출력
-        st.write("DEBUG answer_text:", answer_text[:120] if answer_text else "EMPTY")
-        st.write("DEBUG clean_body:", clean_body[:120] if clean_body else "EMPTY")
-
-        st.markdown(clean_body)
+        st.markdown(clean_body if clean_body else answer_text)
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
-        scroll_to_message(user_msg_idx)
-        
-        if is_voice_query:
-            tts_slot = st.empty()
-            clean_tts_text = answer_text.replace("*", "").replace("#", "").replace("`", "").strip()
 
-            sentences = [s.strip() for s in re.split(r'(?<=[.!?\n])\s+', clean_tts_text) if s.strip()]
-            chunks, current = [], ""
-            for s in sentences:
-                limit = 80 if not chunks else 250
-                if len(current) + len(s) <= limit:
-                    current = (current + " " + s).strip()
-                else:
-                    if current:
-                        chunks.append(current)
-                    current = s
-            if current:
-                chunks.append(current)
+    scroll_to_message(user_msg_idx)
 
-            safe_html("""
-            <script>
-            if (window.parent._ftiCurrentAudio) {
-                window.parent._ftiCurrentAudio.pause();
-                window.parent._ftiCurrentAudio = null;
-            }
-            window.parent._ftiAudioQueue = [];
-            window.parent._ftiIsPlaying = false;
-            window.parent._ftiPaused = false;
+    if is_voice_query:
+        tts_slot = st.empty()
+        clean_tts_text = answer_text.replace("*", "").replace("#", "").replace("`", "").strip()
 
-            window.parent._ftiToggleAudio = function() {
-                if (!window.parent._ftiPaused) {
-                    window.parent._ftiPaused = true;
-                    if (window.parent._ftiCurrentAudio) {
-                        window.parent._ftiCurrentAudio.pause();
-                    }
-                    if (window.parent.speechSynthesis && window.parent.speechSynthesis.speaking) {
-                        window.parent.speechSynthesis.pause();
-                    }
-                } else {
-                    window.parent._ftiPaused = false;
-                    if (window.parent._ftiCurrentAudio && window.parent._ftiCurrentAudio.paused) {
-                        window.parent._ftiCurrentAudio.play().catch(function() {
-                            window.parent._ftiCurrentAudio = null;
-                            window.parent._ftiIsPlaying = false;
-                            window.parent._ftiPlayNext();
-                        });
-                    } else {
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?\n])\s+', clean_tts_text) if s.strip()]
+        chunks, current = [], ""
+        for s in sentences:
+            limit = 80 if not chunks else 250
+            if len(current) + len(s) <= limit:
+                current = (current + " " + s).strip()
+            else:
+                if current:
+                    chunks.append(current)
+                current = s
+        if current:
+            chunks.append(current)
+
+        safe_html("""
+        <script>
+        if (window.parent._ftiCurrentAudio) {
+            window.parent._ftiCurrentAudio.pause();
+            window.parent._ftiCurrentAudio = null;
+        }
+        window.parent._ftiAudioQueue = [];
+        window.parent._ftiIsPlaying = false;
+        window.parent._ftiPaused = false;
+
+        window.parent._ftiToggleAudio = function() {
+            if (!window.parent._ftiPaused) {
+                window.parent._ftiPaused = true;
+                if (window.parent._ftiCurrentAudio) {
+                    window.parent._ftiCurrentAudio.pause();
+                }
+                if (window.parent.speechSynthesis && window.parent.speechSynthesis.speaking) {
+                    window.parent.speechSynthesis.pause();
+                }
+            } else {
+                window.parent._ftiPaused = false;
+                if (window.parent._ftiCurrentAudio && window.parent._ftiCurrentAudio.paused) {
+                    window.parent._ftiCurrentAudio.play().catch(function() {
+                        window.parent._ftiCurrentAudio = null;
                         window.parent._ftiIsPlaying = false;
                         window.parent._ftiPlayNext();
-                    }
-                    if (window.parent.speechSynthesis && window.parent.speechSynthesis.paused) {
-                        window.parent.speechSynthesis.resume();
-                    }
+                    });
+                } else {
+                    window.parent._ftiIsPlaying = false;
+                    window.parent._ftiPlayNext();
                 }
-            };
-
-            window.parent._ftiPlayNext = function() {
-                if (window.parent._ftiPaused || window.parent._ftiIsPlaying || window.parent._ftiAudioQueue.length === 0) return;
-                window.parent._ftiIsPlaying = true;
-                const src = window.parent._ftiAudioQueue.shift();
-                const audio = new window.parent.Audio(src);
-                audio.playbackRate = 1.0;
-                audio.volume = 1.0;
-                window.parent._ftiCurrentAudio = audio;
-                audio.onended = function() {
-                    window.parent._ftiCurrentAudio = null;
-                    window.parent._ftiIsPlaying = false;
-                    window.parent._ftiPlayNext();
-                };
-                audio.onerror = function() {
-                    window.parent._ftiCurrentAudio = null;
-                    window.parent._ftiIsPlaying = false;
-                    window.parent._ftiPlayNext();
-                };
-                audio.play().catch(function() {
-                    window.parent._ftiCurrentAudio = null;
-                    window.parent._ftiIsPlaying = false;
-                });
-            };
-
-            if (window.parent._ftiEscHandler) {
-                window.parent.removeEventListener("keydown", window.parent._ftiEscHandler, true);
+                if (window.parent.speechSynthesis && window.parent.speechSynthesis.paused) {
+                    window.parent.speechSynthesis.resume();
+                }
             }
-            window.parent._ftiEscHandler = function(e) {
-                if (e.key === "Escape" && !e.repeat) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    window.parent._ftiToggleAudio();
-                }
+        };
+
+        window.parent._ftiPlayNext = function() {
+            if (window.parent._ftiPaused || window.parent._ftiIsPlaying || window.parent._ftiAudioQueue.length === 0) return;
+            window.parent._ftiIsPlaying = true;
+            const src = window.parent._ftiAudioQueue.shift();
+            const audio = new window.parent.Audio(src);
+            audio.playbackRate = 1.0;
+            audio.volume = 1.0;
+            window.parent._ftiCurrentAudio = audio;
+            audio.onended = function() {
+                window.parent._ftiCurrentAudio = null;
+                window.parent._ftiIsPlaying = false;
+                window.parent._ftiPlayNext();
             };
-            window.parent.addEventListener("keydown", window.parent._ftiEscHandler, true);
-            </script>
-            """, height=0)
+            audio.onerror = function() {
+                window.parent._ftiCurrentAudio = null;
+                window.parent._ftiIsPlaying = false;
+                window.parent._ftiPlayNext();
+            };
+            audio.play().catch(function() {
+                window.parent._ftiCurrentAudio = null;
+                window.parent._ftiIsPlaying = false;
+            });
+        };
 
-            tts_played = False
-            st.caption(f"🔍 TTS 진단: HAS_EDGE_TTS={HAS_EDGE_TTS}")
-            if HAS_EDGE_TTS:
-                async def generate_tts_bytes(text):
-                    text = re.split(r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)', text)[0]
-                    text = text.replace("**", "").replace("`", "")
-                    text = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', text)
-                    text = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', text).replace("→", "에서 ")
-                    text = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', text)
-                    text = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', text)
-                    text = re.sub(r'(?<!\S)\+(?!\S)', ' ', text)
-                    text = text.replace(";", " ").replace(":", " ")
-                    text = re.sub(r'[ \t]{2,}', ' ', text).strip()
-                    if not text:
-                        return b""
+        if (window.parent._ftiEscHandler) {
+            window.parent.removeEventListener("keydown", window.parent._ftiEscHandler, true);
+        }
+        window.parent._ftiEscHandler = function(e) {
+            if (e.key === "Escape" && !e.repeat) {
+                e.preventDefault();
+                e.stopPropagation();
+                window.parent._ftiToggleAudio();
+            }
+        };
+        window.parent.addEventListener("keydown", window.parent._ftiEscHandler, true);
+        </script>
+        """, height=0)
 
-                    communicate = edge_tts.Communicate(text, "ko-KR-SunHiNeural", rate="+20%", volume="+20%")
-                    audio_data = b""
-                    async for chunk in communicate.stream():
-                        if chunk["type"] == "audio":
-                            audio_data += chunk["data"]
-                    return audio_data
+        tts_played = False
+        st.caption(f"🔍 TTS 진단: HAS_EDGE_TTS={HAS_EDGE_TTS}")
+        if HAS_EDGE_TTS:
+            async def generate_tts_bytes(text):
+                text = re.split(r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)', text)[0]
+                text = text.replace("**", "").replace("`", "")
+                text = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', text)
+                text = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', text).replace("→", "에서 ")
+                text = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', text)
+                text = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', text)
+                text = re.sub(r'(?<!\S)\+(?!\S)', ' ', text)
+                text = text.replace(";", " ").replace(":", " ")
+                text = re.sub(r'[ \t]{2,}', ' ', text).strip()
+                if not text:
+                    return b""
 
-                try:
-                    audio_urls = []
-                    for chunk_text in chunks:
-                        audio_bytes = asyncio.run(generate_tts_bytes(chunk_text))
-                        if audio_bytes:
-                            b64_audio = base64.b64encode(audio_bytes).decode("utf-8")
-                            audio_urls.append(f"data:audio/mp3;base64,{b64_audio}")
+                communicate = edge_tts.Communicate(text, "ko-KR-SunHiNeural", rate="+20%", volume="+20%")
+                audio_data = b""
+                async for chunk in communicate.stream():
+                    if chunk["type"] == "audio":
+                        audio_data += chunk["data"]
+                return audio_data
 
-                    if audio_urls:
-                        with tts_slot:
-                            safe_html(f"""
-                            <script>
-                            const newUrls = {audio_urls};
-                            window.parent._ftiAudioQueue = window.parent._ftiAudioQueue.concat(newUrls);
-                            window.parent._ftiPlayNext();
-                            </script>
-                            """, height=0)
-                        tts_played = True
-                except Exception as e:
-                    st.caption(f"⚠️ edge-tts 실패(브라우저 음성 대체): {e}")
-                    tts_played = False
+            try:
+                audio_urls = []
+                for chunk_text in chunks:
+                    audio_bytes = asyncio.run(generate_tts_bytes(chunk_text))
+                    if audio_bytes:
+                        b64_audio = base64.b64encode(audio_bytes).decode("utf-8")
+                        audio_urls.append(f"data:audio/mp3;base64,{b64_audio}")
 
-            if not tts_played:
-                fallback_text = re.split(r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)', clean_tts_text)[0]
-                fallback_text = fallback_text.replace("**", "").replace("`", "")
-                fallback_text = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', fallback_text)
-                fallback_text = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', fallback_text).replace("→", "에서 ")
-                fallback_text = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', fallback_text)
-                fallback_text = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', fallback_text)
-                fallback_text = re.sub(r'(?<!\S)\+(?!\S)', ' ', fallback_text)
-                fallback_text = fallback_text.replace(";", " ").replace(":", " ")
-                fallback_text = re.sub(r'[ \t]{2,}', ' ', fallback_text).strip()
-                speak_browser_tts(fallback_text)
+                if audio_urls:
+                    with tts_slot:
+                        safe_html(f"""
+                        <script>
+                        const newUrls = {audio_urls};
+                        window.parent._ftiAudioQueue = window.parent._ftiAudioQueue.concat(newUrls);
+                        window.parent._ftiPlayNext();
+                        </script>
+                        """, height=0)
+                    tts_played = True
+            except Exception as e:
+                st.caption(f"⚠️ edge-tts 실패(브라우저 음성 대체): {e}")
+                tts_played = False
+
+        if not tts_played:
+            fallback_text = re.split(r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)', clean_tts_text)[0]
+            fallback_text = fallback_text.replace("**", "").replace("`", "")
+            fallback_text = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', fallback_text)
+            fallback_text = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', fallback_text).replace("→", "에서 ")
+            fallback_text = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', text)
+            fallback_text = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', fallback_text)
+            fallback_text = re.sub(r'(?<!\S)\+(?!\S)', ' ', fallback_text)
+            fallback_text = fallback_text.replace(";", " ").replace(":", " ")
+            fallback_text = re.sub(r'[ \t]{2,}', ' ', fallback_text).strip()
+            speak_browser_tts(fallback_text)
