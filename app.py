@@ -13,6 +13,13 @@ import streamlit as st
 import streamlit.components.v1 as components
 from auth_otp import render_login_gate
 
+def safe_html(html_str: str, height: int = 120, scrolling: bool = False):
+    if not html_str:
+        return
+    try:
+        components.html(html_str, height=height, scrolling=scrolling)
+    except Exception:
+        pass
 try:
     import edge_tts
     HAS_EDGE_TTS = True
