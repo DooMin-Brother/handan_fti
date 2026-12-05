@@ -926,7 +926,7 @@ with st.sidebar:
     parentDoc.addEventListener('keydown', handleBackquote, true);
     </script>
     """
-    components.html(stt_html, height=175)
+    safe_html(stt_html, height=175)
 # ---------------------------------------------------------
 # [3] 이전 대화 기록 화면 출력
 # ---------------------------------------------------------
@@ -1040,7 +1040,7 @@ back_guard_html = """
 })();
 </script>
 """
-components.html(back_guard_html, height=0)
+safe_html(back_guard_html, height=0)
 
 # ---------------------------------------------------------
 # [4] 질문 처리, FTI 대답 생성 및 1.2배속 TTS 출력
@@ -1067,7 +1067,7 @@ def speak_browser_tts(text):
     }}
     </script>
     """
-    components.html(tts_js, height=0)
+    safe_html(tts_js, height=0)
 
 with st.sidebar:
     st.markdown("### 🖥️ PLC 툴 화면 공유")
@@ -1204,7 +1204,7 @@ with st.sidebar:
     updateUI();
     </script>
     """
-    components.html(screen_share_html, height=130)
+    safe_html(screen_share_html, height=130)
     st.markdown("---")
 
     st.markdown("### 📎 현장 미디어 첨부")
@@ -1236,7 +1236,7 @@ def scroll_to_message(msg_index):
     """방금 한 질문을 위쪽으로 끌어올리고, 답변은 아래로 차분히 깔리도록 스크롤을 1회만 맞춤"""
     import time
     nonce = time.time_ns()
-    components.html(f"""
+   safe_html(f"""
     <script>
     // nonce: {nonce}
     (function() {{
@@ -1330,7 +1330,7 @@ if raw_prompt:
     st.session_state.messages.append({"role": "user", "content": file_label + corrected_input})
     user_msg_idx = len(st.session_state.messages) - 1
 
-    components.html("""
+    safe_html("""
     <script>
     const p = window.parent;
     if (p._ftiAudio) {
@@ -1420,7 +1420,7 @@ if raw_prompt:
             if current:
                 chunks.append(current)
 
-            components.html("""
+            safe_html("""
             <script>
             if (window.parent._ftiCurrentAudio) {
                 window.parent._ftiCurrentAudio.pause();
@@ -1524,7 +1524,7 @@ if raw_prompt:
                         if audio_bytes:
                             b64_audio = base64.b64encode(audio_bytes).decode("utf-8")
                             with tts_slot:
-                                components.html(f"""
+                                safe_html(f"""
                                 <script>
                                 window.parent._ftiAudioQueue.push("data:audio/mp3;base64,{b64_audio}");
                                 window.parent._ftiPlayNext();
