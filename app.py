@@ -390,29 +390,62 @@ def extract_relevant_pdf_slice(prompt, target_pdfs, pdf_id_map, max_pages=6, sto
                 selected_map[rel_path].add(adj)
                 total_added += 1
 
-    out_doc = fitz.open()
+    out_doc = None
     ref_info = []
-    for rel_path, pnos in selected_map.items():
-        file_id = pdf_id_map.get(rel_path)
-        if file_id:
-            src_doc = fitz.open(stream=download_drive_pdf(file_id), filetype="pdf")
-        else:
-            src_doc = fitz.open(os.path.join(MANUALS_DIR, rel_path))
-        valid_pnos = sorted([p for p in pnos if 0 <= p < len(src_doc)])
-        for p in valid_pnos:
-            out_doc.insert_pdf(src_doc, from_page=p, to_page=p)
-        src_doc.close()
-        if valid_pnos:
-            pages_str = ", ".join([f"{p+1}p" for p in valid_pnos])
-            ref_info.append(f"{os.path.basename(rel_path)} ({pages_str})")
+    try:
+        out_doc = fitz.open()
+        for rel_path, pnos in selected_map.items():
+            src_doc = None
+            try:
+                file_id = pdf_id_map.get(rel_path)
+                if file_id:
+                    pdf_bytes = download_drive_pdf(file_id)
+                    if not pdf_bytes:
+                        continue
+                    src_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                else:
+                    if not rel_path:
+                        continue
+                    filepath = os.path.join(MANUALS_DIR, rel_path)
+                    if not os.path.isfile(filepath):
+                        continue
+                    src_doc = fitz.open(filepath)
 
-    if len(out_doc) == 0:
-        out_doc.close()
+                if src_doc is None or getattr(src_doc, "is_closed", False):
+                    continue
+
+                valid_pnos = sorted([p for p in pnos if 0 <= p < len(src_doc)])
+                for p in valid_pnos:
+                    try:
+                        out_doc.insert_pdf(src_doc, from_page=p, to_page=p)
+                    except Exception:
+                        continue
+
+                if valid_pnos:
+                    pages_str = ", ".join([f"{p+1}p" for p in valid_pnos])
+                    ref_info.append(f"{os.path.basename(rel_path)} ({pages_str})")
+            except Exception:
+                continue
+            finally:
+                if src_doc is not None:
+                    try:
+                        src_doc.close()
+                    except Exception:
+                        pass
+
+        if out_doc is None or len(out_doc) == 0:
+            return None, []
+
+        pdf_bytes = out_doc.tobytes()
+        return pdf_bytes, ref_info
+    except Exception:
         return None, []
-
-    pdf_bytes = out_doc.tobytes()
-    out_doc.close()
-    return pdf_bytes, ref_info
+    finally:
+        if out_doc is not None:
+            try:
+                out_doc.close()
+            except Exception:
+                pass    
 
 # 구글 드라이브 우선 로드 (실패 시 로컬 폴더 폴백)
 drive_mode = False
