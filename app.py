@@ -126,7 +126,7 @@ def get_drive_service():
     )
     return build("drive", "v3", credentials=creds, cache_discovery=False)
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner="매뉴얼 목록을 불러오는 중...")
 def get_drive_pdfs(root_folder_id):
     """구글 드라이브 폴더 및 하위 폴더의 모든 PDF를 {상대경로: 파일ID} 딕셔너리로 수집"""
     service = get_drive_service()
