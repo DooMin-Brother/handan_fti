@@ -1479,11 +1479,13 @@ if raw_prompt:
             )
 
         # 3. 그 아래에 상세 본문 출력
+        st.write("DEBUG answer_text:", answer_text[:120] if answer_text else "EMPTY")
+        st.write("DEBUG clean_body:", clean_body[:120] if clean_body else "EMPTY")
+
         st.markdown(clean_body)
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
         scroll_to_message(user_msg_idx)
-        st.stop()  # <-- 임시 테스트용: 이 줄을 넣었을 때 문자가 남는지 확인
-
+        
         if is_voice_query:
             tts_slot = st.empty()
             clean_tts_text = answer_text.replace("*", "").replace("#", "").replace("`", "").strip()
