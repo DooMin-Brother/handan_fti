@@ -129,17 +129,25 @@ def get_drive_pdfs(root_folder_id):
     walk_folder(root_folder_id)
     return dict(sorted(pdf_map.items()))
 
-@st.cache_data(show_spinner=False, max_entries=30)
+@st.cache_data(show_spinner=False, ttl=3600, max_entries=20)
 def download_drive_pdf(file_id):
     """구글 드라이브에서 특정 PDF 파일을 20MB 청크 단위로 고속 다운로드 및 캐싱"""
-    service = get_drive_service()
-    request = service.files().get_media(fileId=file_id)
-    fh = io.BytesIO()
-    downloader = MediaIoBaseDownload(fh, request, chunksize=20 * 1024 * 1024)
-    done = False
-    while not done:
-        _, done = downloader.next_chunk()
-    return fh.getvalue()
+    if not file_id:
+        return None
+    try:
+        service = get_drive_service()
+        if service is None:
+            return None
+        request = service.files().get_media(fileId=file_id)
+        fh = io.BytesIO()
+        downloader = MediaIoBaseDownload(fh, request, chunksize=20 * 1024 * 1024)
+        done = False
+        while not done:
+            _, done = downloader.next_chunk()
+        data = fh.getvalue()
+        return data if data else None
+    except Exception:
+        return None
 
 def apply_fa_corrections(text):
     """음성인식(STT) FA 전문 용어 오인식 보정"""
