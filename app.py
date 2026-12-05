@@ -45,6 +45,12 @@ _fti_icon_svg = """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="5
 </svg>"""
 _fti_icon_b64 = base64.b64encode(_fti_icon_svg.encode("utf-8")).decode("utf-8")
 
+st.title("한단제어기술 인공지능 기술지원")
+st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
+
+if not render_login_gate():
+    st.stop()
+
 st.markdown(f"""
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{_fti_icon_b64}">
 <link rel="apple-touch-icon" href="data:image/svg+xml;base64,{_fti_icon_b64}">
