@@ -1402,6 +1402,7 @@ if raw_prompt:
     if user_input.startswith("[VOICE]"):
         is_voice_query = True
         user_input = user_input.replace("[VOICE]", "", 1).strip()
+    st.caption(f"🎤 음성여부={is_voice_query} | 입력={user_input[:40]}")
 
     corrected_input = apply_fa_corrections(user_input)
 
@@ -1632,4 +1633,3 @@ if raw_prompt:
             fallback_text = fallback_text.replace(";", " ").replace(":", " ")
             fallback_text = re.sub(r'[ \t]{2,}', ' ', fallback_text).strip()
             speak_browser_tts(fallback_text)
-            st.rerun() 
