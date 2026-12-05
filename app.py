@@ -93,6 +93,9 @@ section[data-testid="stSidebar"] h3 {
 if not render_login_gate():
     st.stop()
 
+st.title("한단제어기술 인공지능 기술지원")
+st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
+
 # Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
 api_key = st.secrets.get("GEMINI_API_KEY", "")
 with st.sidebar:
