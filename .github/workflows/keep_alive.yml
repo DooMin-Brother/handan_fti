@@ -12,5 +12,5 @@ jobs:
     steps:
       - name: Ping Streamlit App
         run: |
-          code=$(curl -sSL --max-redirs 5 --max-time 30 -o /dev/null -w "%{http_code}" "https://handanfti-cwxqzeavcepm6bf3eek8rm.streamlit.app" || true)
+          code=$(curl -sSL --max-redirs 15 --max-time 60 -o /dev/null -w "%{http_code}" "https://handanfti-cwxqzeavcepm6bf3eek8rm.streamlit.app" || true)
           echo "HTTP status: $code at $(date -u)"
