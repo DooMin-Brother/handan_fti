@@ -1632,3 +1632,4 @@ if raw_prompt:
             fallback_text = fallback_text.replace(";", " ").replace(":", " ")
             fallback_text = re.sub(r'[ \t]{2,}', ' ', fallback_text).strip()
             speak_browser_tts(fallback_text)
+            st.rerun() 
