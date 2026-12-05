@@ -4,14 +4,6 @@ import urllib.error
 import urllib.request
 import streamlit as st
 
-def safe_html(html_str: str, height: int = 120, scrolling: bool = False):
-    if not html_str:
-        return
-    try:
-        components.html(html_str, height=height, scrolling=scrolling)
-    except Exception:
-        pass
-
 def _get_webhook_url() -> str:
     try:
         if "AUTH_WEBHOOK_URL" in st.secrets:
