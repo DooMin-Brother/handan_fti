@@ -1599,18 +1599,23 @@ if raw_prompt:
                     return audio_data
 
                 try:
+                    audio_urls = []
                     for chunk_text in chunks:
                         audio_bytes = asyncio.run(generate_tts_bytes(chunk_text))
                         if audio_bytes:
                             b64_audio = base64.b64encode(audio_bytes).decode("utf-8")
-                            with tts_slot:
-                                safe_html(f"""
-                                <script>
-                                window.parent._ftiAudioQueue.push("data:audio/mp3;base64,{b64_audio}");
-                                window.parent._ftiPlayNext();
-                                </script>
-                                """, height=0)
-                            tts_played = True
+                            audio_urls.append(f"data:audio/mp3;base64,{b64_audio}")
+
+                    if audio_urls:
+                        with tts_slot:
+                            safe_html(f"""
+                            <script>
+                            const newUrls = {audio_urls};
+                            window.parent._ftiAudioQueue = window.parent._ftiAudioQueue.concat(newUrls);
+                            window.parent._ftiPlayNext();
+                            </script>
+                            """, height=0)
+                        tts_played = True
                 except Exception as e:
                     st.caption(f"⚠️ edge-tts 실패(브라우저 음성 대체): {e}")
                     tts_played = False
