@@ -1484,6 +1484,7 @@ if raw_prompt:
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
 
     scroll_to_message(user_msg_idx)
+    st.stop()  # <-- 임시 확인용
 
     if is_voice_query:
         tts_slot = st.empty()
