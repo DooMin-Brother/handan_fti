@@ -60,8 +60,6 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 st.markdown("""
-
-st.markdown("""
 <style>
 div:has(> iframe[height="0"]) {
     display: none !important;
