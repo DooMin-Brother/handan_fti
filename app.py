@@ -38,6 +38,29 @@ st.set_page_config(page_title="한단제어기술 인공지능 기술지원", pa
 st.title("한단제어기술 인공지능 기술지원")
 st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
 
+st.set_page_config(page_title="한단제어기술 인공지능 기술지원", page_icon="⚙️", layout="wide")
+st.title("한단제어기술 인공지능 기술지원")
+st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
+
+_fti_icon_svg = """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="110" fill="#1e3a8a"/>
+  <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle"
+        fill="#ffffff" font-family="Arial, sans-serif" font-weight="bold" font-size="185">FTI</text>
+  <text x="50%" y="80%" dominant-baseline="middle" text-anchor="middle"
+        fill="#93c5fd" font-family="Arial, sans-serif" font-weight="bold" font-size="44">HANDAN</text>
+</svg>"""
+_fti_icon_b64 = base64.b64encode(_fti_icon_svg.encode("utf-8")).decode("utf-8")
+
+st.markdown(f"""
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{_fti_icon_b64}">
+<link rel="apple-touch-icon" href="data:image/svg+xml;base64,{_fti_icon_b64}">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="application-name" content="FTI">
+""", unsafe_allow_html=True)
+
+st.markdown("""
+
 st.markdown("""
 <style>
 div:has(> iframe[height="0"]) {
