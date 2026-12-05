@@ -240,19 +240,43 @@ def pick_pdfs_with_ai(prompt, all_pdfs, key):
         return []
 
 @st.cache_data(show_spinner=False, max_entries=30)
+
 def get_pdf_pages_text(rel_path, file_id=None):
     """PDF 페이지별 순수 텍스트만 경량 추출해 메모리에 캐싱 (드라이브/로컬 겸용)"""
     pages = []
-    if file_id:
-        pdf_bytes = download_drive_pdf(file_id)
-        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-    else:
-        filepath = os.path.join(MANUALS_DIR, rel_path)
-        doc = fitz.open(filepath)
-    for pno in range(len(doc)):
-        pages.append(doc[pno].get_text("text", flags=fitz.TEXT_PRESERVE_WHITESPACE) or "")
-    doc.close()
-    return pages
+    doc = None
+    try:
+        if file_id:
+            pdf_bytes = download_drive_pdf(file_id)
+            if not pdf_bytes:
+                return []
+            doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        else:
+            if not rel_path:
+                return []
+            filepath = os.path.join(MANUALS_DIR, rel_path)
+            if not os.path.isfile(filepath):
+                return []
+            doc = fitz.open(filepath)
+
+        if doc is None or getattr(doc, "is_closed", False):
+            return []
+
+        for pno in range(len(doc)):
+            try:
+                text = doc[pno].get_text("text", flags=fitz.TEXT_PRESERVE_WHITESPACE)
+                pages.append(text or "")
+            except Exception:
+                pages.append("")
+        return pages
+    except Exception:
+        return []
+    finally:
+        if doc is not None:
+            try:
+                doc.close()
+            except Exception:
+                pass
 
 def extract_commands_from_image(img_bytes, mime_type, key):
     """래더 이미지에서 핵심 PLC 명령어(IMASK, EI 등)만 빠르게 추출"""
