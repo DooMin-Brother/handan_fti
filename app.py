@@ -1277,7 +1277,7 @@ def scroll_to_message(msg_index):
     """방금 한 질문을 위쪽으로 끌어올리고, 답변은 아래로 차분히 깔리도록 스크롤을 1회만 맞춤"""
     import time
     nonce = time.time_ns()
-   safe_html(f"""
+    safe_html(f"""
     <script>
     // nonce: {nonce}
     (function() {{
