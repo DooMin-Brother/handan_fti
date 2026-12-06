@@ -1483,6 +1483,7 @@ if raw_prompt:
         # 3. 그 아래에 상세 본문 출력
         st.markdown(clean_body if clean_body else answer_text)
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
+        st.success("✅ 답변 말풍선 렌더링 완료")
 
     scroll_to_message(user_msg_idx)
     
