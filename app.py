@@ -1500,31 +1500,40 @@ if raw_prompt:
                 txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
                 return txt
 
-            prepared_tts = normalize_for_tts(clean_tts_text)[:1000]
+            prepared_tts = normalize_for_tts(clean_tts_text)
             sentences = [
                 s.strip()
-                for s in re.split(r'(?<=[.!?。])\s*|\n+', prepared_tts)
+                for s in re.split(r'(?<=[.!?。])\s*', prepared_tts)
                 if s.strip()
             ]
+            short_tts_text = " ".join(sentences[:3])[:260].strip()
 
-            if sentences:
-                safe_sentences = json.dumps(sentences, ensure_ascii=False)
-                safe_html(f"""
-                <script>
-                (function() {{
-                    const win = window.parent;
-                    const list = {safe_sentences};
-                    if (!win || !('speechSynthesis' in win) || !Array.isArray(list) || list.length === 0) return;
-                    try {{
-                        win.speechSynthesis.cancel();
-                        list.forEach((sentence) => {{
-                            const u = new win.SpeechSynthesisUtterance(sentence);
-                            u.lang = 'ko-KR';
-                            u.rate = 1.15;
-                            u.volume = 1.0;
-                            win.speechSynthesis.speak(u);
-                        }});
-                    }} catch (e) {{}}
-                }})();
-                </script>
-                """, height=0)
+            chunks = []
+            if short_tts_text:
+                chunks = [short_tts_text[i:i+280] for i in range(0, len(short_tts_text), 280)]
+
+            mp3_items = []
+            edge_err = ""
+            if HAS_EDGE_TTS and chunks:
+                async def _gen_chunks(text_list):
+                    out = []
+                    for t in text_list:
+                        if not t:
+                            continue
+                        comm = edge_tts.Communicate(t, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
+                        buf = bytearray()
+                        async for item in comm.stream():
+                            if item["type"] == "audio":
+                                buf.extend(item["data"])
+                        if buf:
+                            out.append(bytes(buf))
+                    return out
+
+                try:
+                    mp3_items = asyncio.run(_gen_chunks(chunks))
+                except Exception as e:
+                    edge_err = str(e)
+                    mp3_items = []
+
+            if mp3_items:
+                st.audio(b"".join(mp3_items), format="audio/mp3", autoplay=True)
