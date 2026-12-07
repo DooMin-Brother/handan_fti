@@ -1,0 +1,206 @@
+import re
+import json
+import base64
+import asyncio
+import streamlit as st
+import streamlit.components.v1 as components
+
+try:
+    import edge_tts
+    HAS_EDGE_TTS = True
+except ImportError:
+    HAS_EDGE_TTS = False
+
+
+def normalize_for_tts(raw_text: str) -> str:
+    """화면용 마크다운/기호/메타라인을 제거하고 음성 합성에 맞게 정제"""
+    if not raw_text:
+        return ""
+
+    body_lines = [
+        ln for ln in raw_text.splitlines()
+        if ln.strip()
+        and ln.strip() != "---"
+        and not ln.strip().startswith(("📚", "⚠️", "⏱️", "📌"))
+    ]
+    txt = "\n".join(body_lines)
+
+    # 코드블록/인라인 코드/볼드/헤딩 정리
+    txt = re.sub(r"```[\s\S]*?```", " ", txt)
+    txt = txt.replace("**", "").replace("__", "").replace("`", "")
+    txt = re.sub(r"^#{1,6}\s*", "", txt, flags=re.MULTILINE)
+
+    # 범위/화살표/표·구분선 기호 자연어 변환
+    txt = re.sub(r"([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)", r"\1에서 \2까지", txt)
+    txt = re.sub(r"[~～∼〜˜⁓∽]", "에서 ", txt).replace("→", "에서 ")
+    txt = re.sub(r"\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+", " ", txt)
+    txt = re.sub(r"[|│├└┌┐┘┤┬┴┼\[\]]", " ", txt)
+    txt = re.sub(r"(?<!\S)\+(?!\S)", " ", txt)
+    txt = txt.replace(";", " ").replace(":", " ")
+
+    # 문장 경계 정리
+    txt = re.sub(r"\s*\n+\s*", ". ", txt)
+    txt = re.sub(r"\.{2,}", ".", txt)
+    txt = re.sub(r"[ \t]{2,}", " ", txt).strip()
+    return txt[:1200]
+
+
+def split_sentences_for_tts(clean_text: str, first_max_chars: int = 180, chunk_max_chars: int = 260) -> list[str]:
+    """문장 단위로 분할하되, 첫 재생 지연을 줄이기 위해 앞부분을 짧게 묶음"""
+    if not clean_text:
+        return []
+
+    raw_parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_text) if s.strip()]
+    if not raw_parts:
+        raw_parts = [clean_text]
+
+    chunks: list[str] = []
+    buf = ""
+    is_first_chunk = True
+
+    for part in raw_parts:
+        limit = first_max_chars if is_first_chunk else chunk_max_chars
+        if not buf:
+            buf = part
+        elif len(buf) + 1 + len(part) <= limit:
+            buf = f"{buf} {part}"
+        else:
+            chunks.append(buf)
+            is_first_chunk = False
+            buf = part
+
+        if is_first_chunk and len(buf) >= 90:
+            chunks.append(buf)
+            is_first_chunk = False
+            buf = ""
+
+    if buf:
+        chunks.append(buf)
+
+    return chunks
+
+
+@st.cache_data(show_spinner=False, ttl=3600, max_entries=64)
+def synthesize_edge_mp3(text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%") -> bytes | None:
+    """단일 문장/청크를 edge-tts로 MP3 바이트로 합성하고 캐싱"""
+    if not HAS_EDGE_TTS or not text.strip():
+        return None
+
+    async def _run():
+        comm = edge_tts.Communicate(text, voice=voice, rate=rate, volume=volume)
+        out = bytearray()
+        async for item in comm.stream():
+            if item["type"] == "audio":
+                out.extend(item["data"])
+        return bytes(out) if out else None
+
+    try:
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(_run())
+        finally:
+            loop.close()
+    except Exception:
+        return None
+
+
+def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", height: int = 0):
+    """첫 조각부터 즉시 재생하고, 이어지는 MP3 조각들을 순서대로 큐 재생"""
+    b64_list = [base64.b64encode(b).decode("utf-8") for b in mp3_list if b]
+    fallback_json = json.dumps(fallback_text or "")
+
+    html = f"""
+    <script>
+    (function() {{
+        const pWin = window.parent || window;
+        const chunksB64 = {json.dumps(b64_list)};
+        const fallbackText = {fallback_json};
+
+        try {{
+            if (pWin._ftiAudioQueueTimer) {{
+                clearTimeout(pWin._ftiAudioQueueTimer);
+                pWin._ftiAudioQueueTimer = null;
+            }}
+            if (pWin._ftiCurrentAudio) {{
+                try {{
+                    pWin._ftiCurrentAudio.pause();
+                    pWin._ftiCurrentAudio.src = '';
+                }} catch (e) {{}}
+                pWin._ftiCurrentAudio = null;
+            }}
+            if (pWin.speechSynthesis) {{
+                pWin.speechSynthesis.cancel();
+            }}
+        }} catch (e) {{}}
+
+        if (!chunksB64 || chunksB64.length === 0) {{
+            if (fallbackText && 'speechSynthesis' in pWin) {{
+                const parts = fallbackText.split(/(?<=[.!?])\\s+/).filter(Boolean);
+                parts.forEach((s) => {{
+                    const u = new pWin.SpeechSynthesisUtterance(s);
+                    u.lang = 'ko-KR';
+                    u.rate = 1.2;
+                    pWin.speechSynthesis.speak(u);
+                }});
+            }}
+            return;
+        }}
+
+        let idx = 0;
+
+        function playNext() {{
+            if (idx >= chunksB64.length) {{
+                pWin._ftiCurrentAudio = null;
+                return;
+            }}
+            const b64 = chunksB64[idx++];
+            const audio = new pWin.Audio("data:audio/mp3;base64," + b64);
+            audio.preload = "auto";
+            pWin._ftiCurrentAudio = audio;
+
+            audio.onended = function() {{
+                playNext();
+            }};
+            audio.onerror = function() {{
+                playNext();
+            }};
+
+            const playPromise = audio.play();
+            if (playPromise && typeof playPromise.catch === 'function') {{
+                playPromise.catch(() => {{
+                    // 자동재생 차단 시 사용자 클릭/인터랙션 후 이어지도록 대기
+                }});
+            }}
+        }}
+
+        playNext();
+    }})();
+    </script>
+    """
+    components.html(html, height=height, scrolling=False)
+
+
+def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%"):
+    """첫 문장 조각을 먼저 합성해 즉시 재생하고, 나머지 조각도 순차 합성·재생"""
+    clean_txt = normalize_for_tts(answer_text)
+    chunks = split_sentences_for_tts(clean_txt)
+    if not chunks:
+        return
+
+    # 1) 첫 조각 먼저 합성하여 즉시 재생 시작
+    first_mp3 = synthesize_edge_mp3(chunks[0], voice=voice, rate=rate, volume=volume)
+    if not first_mp3:
+        play_queued_mp3_chunks([], fallback_text=clean_txt)
+        return
+
+    play_queued_mp3_chunks([first_mp3], fallback_text=clean_txt)
+
+    # 2) 나머지 조각 순차 합성 후 전체 큐 갱신(첫 조각은 이미 재생 중)
+    if len(chunks) > 1:
+        all_mp3 = [first_mp3]
+        for c in chunks[1:]:
+            part_mp3 = synthesize_edge_mp3(c, voice=voice, rate=rate, volume=volume)
+            if part_mp3:
+                all_mp3.append(part_mp3)
+        if len(all_mp3) > 1:
+            play_queued_mp3_chunks(all_mp3, fallback_text=clean_txt)
