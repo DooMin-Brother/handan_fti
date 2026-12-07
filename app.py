@@ -1392,7 +1392,7 @@ def render_file_badge(file_obj):
         )
 
 if raw_prompt:
-    user_input = raw_prompt.text
+    user_input = raw_prompt.text or ""
     active_file = list(raw_prompt.files) if raw_prompt.files else (list(uploaded_file) if uploaded_file else [])
 
     if not user_input and active_file:
@@ -1402,28 +1402,31 @@ if raw_prompt:
     if user_input.startswith("[VOICE]"):
         is_voice_query = True
         user_input = user_input.replace("[VOICE]", "", 1).strip()
-    st.caption(f"🎤 음성여부={is_voice_query} | 입력={user_input[:40]}")
 
     corrected_input = apply_fa_corrections(user_input)
 
     file_names = ", ".join(f"`{f.name}`" for f in active_file)
     file_label = f"📎 **첨부 파일 ({len(active_file)}개):** {file_names}\n\n" if active_file else ""
     st.session_state.messages.append({"role": "user", "content": file_label + corrected_input})
-    user_msg_idx = len(st.session_state.messages) - 1
 
+    # 이전 재생 중인 오디오/TTS 정지
     safe_html("""
     <script>
-    const p = window.parent;
-    if (p._ftiAudio) {
-        p._ftiAudio.pause();
-        p._ftiAudio.currentTime = 0;
-    }
-    if (p._ftiQueue) {
-        p._ftiQueue = [];
-    }
-    if (p.speechSynthesis) {
-        p.speechSynthesis.cancel();
-    }
+    (function() {
+        const p = window.parent;
+        if (!p) return;
+        try {
+            if (p._ftiCurrentAudio) {
+                p._ftiCurrentAudio.pause();
+                p._ftiCurrentAudio = null;
+            }
+            p._ftiAudioQueue = [];
+            p._ftiIsPlaying = false;
+            if (p.speechSynthesis) {
+                p.speechSynthesis.cancel();
+            }
+        } catch (e) {}
+    })();
     </script>
     """, height=0)
 
@@ -1432,14 +1435,12 @@ if raw_prompt:
             for f in active_file:
                 render_file_badge(f)
         st.markdown(corrected_input)
-    scroll_to_message(user_msg_idx)
 
     spinner_msg = f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..." if active_file else "FTI가 대답을 찾고 있습니다..."
     with st.chat_message("assistant"):
         with st.spinner(spinner_msg):
             answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
 
-        # 1. answer_text에서 '원문 PDF 발췌 참조'와 '소요시간(파일선택 / AI응답 / ⏱)' 줄을 분리
         lines = answer_text.splitlines()
         footer_lines = [
             ln for ln in lines
@@ -1454,7 +1455,6 @@ if raw_prompt:
             x.strip().replace("`", "") for x in footer_lines if x.strip()
         )
 
-        # 2. 답변 최상단 헤드 박스 영역 먼저 출력 (원문 참조 + 소요시간 함께 표시)
         st.markdown(
             """
             <style>
@@ -1464,9 +1464,9 @@ if raw_prompt:
                 border: 1px solid #e2e8f0;
                 border-left: 4px solid #2563eb;
                 border-radius: 6px;
-                margin-bottom: 14px;
+                margin-bottom: 12px;
                 font-size: 0.92rem;
-                line-height: 1.6;
+                line-height: 1.55;
             }
             </style>
             """,
@@ -1479,94 +1479,115 @@ if raw_prompt:
                 unsafe_allow_html=True,
             )
 
-        # 3. 그 아래에 상세 본문 출력
         st.markdown(clean_body if clean_body else answer_text)
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
-    
-    if is_voice_query:
-        clean_tts_text = re.split(
-            r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)',
-            answer_text
-        )[0]
-        clean_tts_text = clean_tts_text.replace("*", "").replace("#", "").replace("`", "").strip()
 
-        def normalize_for_tts(txt: str) -> str:
-            txt = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', txt)
-            txt = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', txt).replace("→", "에서 ")
-            txt = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', txt)
-            txt = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', txt)
-            txt = re.sub(r'(?<!\S)\+(?!\S)', ' ', txt)
-            txt = txt.replace(";", " ").replace(":", " ")
-            txt = re.sub(r'\s*\n+\s*', '. ', txt)
-            txt = re.sub(r'\.{2,}', '.', txt)
-            txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
-            return txt
+        if is_voice_query:
+            clean_tts_text = re.split(
+                r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)',
+                answer_text
+            )[0]
+            clean_tts_text = clean_tts_text.replace("*", "").replace("#", "").replace("`", "").strip()
 
-        prepared_tts = normalize_for_tts(clean_tts_text)
-        raw_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', prepared_tts) if s.strip()]
+            def normalize_for_tts(txt: str) -> str:
+                txt = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', txt)
+                txt = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', txt).replace("→", "에서 ")
+                txt = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', txt)
+                txt = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', txt)
+                txt = re.sub(r'(?<!\S)\+(?!\S)', ' ', txt)
+                txt = txt.replace(";", " ").replace(":", " ")
+                txt = re.sub(r'\s*\n+\s*', '. ', txt)
+                txt = re.sub(r'\.{2,}', '.', txt)
+                txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
+                return txt
 
-        chunks, current = [], ""
-        for s in raw_sentences:
-            if len(current) + len(s) + 1 <= 300:
-                current = (current + " " + s).strip()
-            else:
-                if current:
-                    chunks.append(current)
-                current = s
-        if current:
-            chunks.append(current)
+            prepared_tts = normalize_for_tts(clean_tts_text)
+            raw_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', prepared_tts) if s.strip()]
 
-        audio_bytes_list = []
-        edge_err = ""
-        if HAS_EDGE_TTS and chunks:
-            async def _gen_all_tts(text_list):
-                results = []
-                for t in text_list:
-                    if not t:
-                        continue
-                    comm = edge_tts.Communicate(t, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
-                    buf = bytearray()
-                    async for item in comm.stream():
-                        if item["type"] == "audio":
-                            buf.extend(item["data"])
-                    if buf:
-                        results.append(bytes(buf))
-                return results
+            chunks, current = [], ""
+            for s in raw_sentences:
+                if len(current) + len(s) + 1 <= 240:
+                    current = (current + " " + s).strip()
+                else:
+                    if current:
+                        chunks.append(current)
+                    current = s
+            if current:
+                chunks.append(current)
 
-            try:
-                audio_bytes_list = asyncio.run(_gen_all_tts(chunks))
-            except Exception as e:
-                edge_err = str(e)
-                audio_bytes_list = []
+            mp3_items = []
+            edge_err = ""
+            if HAS_EDGE_TTS and chunks:
+                async def _gen_chunks(text_list):
+                    out = []
+                    for t in text_list:
+                        if not t:
+                            continue
+                        comm = edge_tts.Communicate(t, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
+                        buf = bytearray()
+                        async for item in comm.stream():
+                            if item["type"] == "audio":
+                                buf.extend(item["data"])
+                        if buf:
+                            out.append(bytes(buf))
+                    return out
 
-        st.caption(f"진단: HAS_EDGE_TTS={HAS_EDGE_TTS}, 청크={len(chunks)}개, MP3={len(audio_bytes_list)}개, 오류={edge_err or '없음'}")
+                try:
+                    mp3_items = asyncio.run(_gen_chunks(chunks))
+                except Exception as e:
+                    edge_err = str(e)
+                    mp3_items = []
 
-        if audio_bytes_list:
-            combined_mp3 = b"".join(audio_bytes_list)
-            b64_full = base64.b64encode(combined_mp3).decode("utf-8")
-            st.audio(combined_mp3, format="audio/mp3", autoplay=True)
-            safe_html(f"""
-            <script>
-            (function() {{
-                const win = window.parent;
-                if (!win) return;
-                try {{
-                    if (win._ftiCurrentAudio) {{
-                        win._ftiCurrentAudio.pause();
-                    }}
-                    const audio = new win.Audio("data:audio/mp3;base64,{b64_full}");
-                    audio.volume = 1.0;
-                    win._ftiCurrentAudio = audio;
-                    audio.play().catch(function() {{}});
-                }} catch (e) {{}}
-            }})();
-            </script>
-            """, height=0)
-        else:
-            if edge_err:
-                st.caption(f"⚠️ edge-tts 미사용/오류: {edge_err}")
-            if prepared_tts:
-                safe_js_txt = json.dumps(prepared_tts[:1500], ensure_ascii=False)
+            if mp3_items:
+                # 브라우저 자동재생이 막혀도 현장에서 바로 다시 누를 수 있도록 플레이어 제공
+                st.audio(b"".join(mp3_items), format="audio/mp3", autoplay=True)
+                urls_b64 = [f"data:audio/mp3;base64,{base64.b64encode(b).decode('utf-8')}" for b in mp3_items]
+                safe_html(f"""
+                <script>
+                (function() {{
+                    const win = window.parent;
+                    if (!win) return;
+                    try {{
+                        if (win._ftiCurrentAudio) {{
+                            win._ftiCurrentAudio.pause();
+                            win._ftiCurrentAudio = null;
+                        }}
+                        win._ftiAudioQueue = {json.dumps(urls_b64)};
+                        win._ftiIsPlaying = false;
+                        win._ftiPlayNext = function() {{
+                            if (win._ftiIsPlaying || !win._ftiAudioQueue || win._ftiAudioQueue.length === 0) return;
+                            win._ftiIsPlaying = true;
+                            const src = win._ftiAudioQueue.shift();
+                            const audio = new win.Audio(src);
+                            audio.volume = 1.0;
+                            win._ftiCurrentAudio = audio;
+                            audio.onended = function() {{
+                                win._ftiCurrentAudio = null;
+                                win._ftiIsPlaying = false;
+                                win._ftiPlayNext();
+                            }};
+                            audio.onerror = function() {{
+                                win._ftiCurrentAudio = null;
+                                win._ftiIsPlaying = false;
+                                win._ftiPlayNext();
+                            }};
+                            const p = audio.play();
+                            if (p && typeof p.catch === 'function') {{
+                                p.catch(function() {{
+                                    win._ftiCurrentAudio = null;
+                                    win._ftiIsPlaying = false;
+                                }});
+                            }}
+                        }};
+                        win._ftiPlayNext();
+                    }} catch (e) {{}}
+                }})();
+                </script>
+                """, height=0)
+            elif prepared_tts:
+                if edge_err:
+                    st.caption(f"⚠️ edge-tts 미사용/오류: {edge_err} (브라우저 음성 대체)")
+                safe_js_txt = json.dumps(prepared_tts[:1200], ensure_ascii=False)
                 safe_html(f"""
                 <script>
                 (function() {{
@@ -1584,3 +1605,22 @@ if raw_prompt:
                 }})();
                 </script>
                 """, height=0)
+
+    # 답변 말풍선 상단이 보이도록 부드럽게 위치 맞춤 (질문 위치로 되돌리지 않음)
+    safe_html("""
+    <script>
+    (function() {
+        const win = window.parent;
+        const doc = win ? win.document : document;
+        setTimeout(function() {
+            try {
+                const msgs = doc.querySelectorAll('[data-testid="stChatMessage"]');
+                const lastMsg = msgs && msgs.length ? msgs[msgs.length - 1] : null;
+                if (lastMsg) {
+                    lastMsg.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            } catch (e) {}
+        }, 120);
+    })();
+    </script>
+    """, height=0)
