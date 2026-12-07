@@ -1539,6 +1539,8 @@ if raw_prompt:
                 edge_err = str(e)
                 audio_bytes_list = []
 
+        st.caption(f"진단: HAS_EDGE_TTS={HAS_EDGE_TTS}, 청크={len(chunks)}개, MP3={len(audio_bytes_list)}개, 오류={edge_err or '없음'}")
+
         if audio_bytes_list:
             combined_mp3 = b"".join(audio_bytes_list)
             b64_full = base64.b64encode(combined_mp3).decode("utf-8")
