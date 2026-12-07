@@ -105,7 +105,7 @@ def synthesize_edge_mp3(text: str, voice: str = "ko-KR-SunHiNeural", rate: str =
 
 
 def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", height: int = 0):
-    """첫 조각부터 즉시 재생하고, 이어지는 MP3 조각들을 순서대로 큐 재생"""
+    """이미 재생 중인 조각은 유지하고, 새로 추가된 뒤쪽 MP3 조각만 이어서 큐 재생"""
     b64_list = [base64.b64encode(b).decode("utf-8") for b in mp3_list if b]
     fallback_json = json.dumps(fallback_text or "")
 
@@ -116,25 +116,9 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         const chunksB64 = {json.dumps(b64_list)};
         const fallbackText = {fallback_json};
 
-        try {{
-            if (pWin._ftiAudioQueueTimer) {{
-                clearTimeout(pWin._ftiAudioQueueTimer);
-                pWin._ftiAudioQueueTimer = null;
-            }}
-            if (pWin._ftiCurrentAudio) {{
-                try {{
-                    pWin._ftiCurrentAudio.pause();
-                    pWin._ftiCurrentAudio.src = '';
-                }} catch (e) {{}}
-                pWin._ftiCurrentAudio = null;
-            }}
-            if (pWin.speechSynthesis) {{
-                pWin.speechSynthesis.cancel();
-            }}
-        }} catch (e) {{}}
-
         if (!chunksB64 || chunksB64.length === 0) {{
             if (fallbackText && 'speechSynthesis' in pWin) {{
+                pWin.speechSynthesis.cancel();
                 const parts = fallbackText.split(/(?<=[.!?])\\s+/).filter(Boolean);
                 parts.forEach((s) => {{
                     const u = new pWin.SpeechSynthesisUtterance(s);
@@ -146,14 +130,20 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
             return;
         }}
 
-        let idx = 0;
+        if (!Array.isArray(pWin._ftiQueuedChunks)) {{
+            pWin._ftiQueuedChunks = [];
+            pWin._ftiQueueIndex = 0;
+            pWin._ftiQueuePlaying = false;
+        }}
 
         function playNext() {{
-            if (idx >= chunksB64.length) {{
+            if (pWin._ftiQueueIndex >= pWin._ftiQueuedChunks.length) {{
+                pWin._ftiQueuePlaying = false;
                 pWin._ftiCurrentAudio = null;
                 return;
             }}
-            const b64 = chunksB64[idx++];
+            pWin._ftiQueuePlaying = true;
+            const b64 = pWin._ftiQueuedChunks[pWin._ftiQueueIndex++];
             const audio = new pWin.Audio("data:audio/mp3;base64," + b64);
             audio.preload = "auto";
             pWin._ftiCurrentAudio = audio;
@@ -167,13 +157,18 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
 
             const playPromise = audio.play();
             if (playPromise && typeof playPromise.catch === 'function') {{
-                playPromise.catch(() => {{
-                    // 자동재생 차단 시 사용자 클릭/인터랙션 후 이어지도록 대기
-                }});
+                playPromise.catch(() => {{}});
             }}
         }}
 
-        playNext();
+        // 기존 큐보다 길어졌을 때(새 청크가 추가됐을 때)만 뒤쪽 조각을 큐에 붙임
+        if (chunksB64.length > pWin._ftiQueuedChunks.length) {{
+            const newParts = chunksB64.slice(pWin._ftiQueuedChunks.length);
+            pWin._ftiQueuedChunks = pWin._ftiQueuedChunks.concat(newParts);
+            if (!pWin._ftiQueuePlaying) {{
+                playNext();
+            }}
+        }}
     }})();
     </script>
     """
@@ -181,11 +176,33 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
 
 
 def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%"):
-    """첫 문장 조각을 먼저 합성해 즉시 재생하고, 나머지 조각도 순차 합성·재생"""
+    """새 답변 시작 시 큐를 초기화하고 첫 조각 즉시 재생 뒤 나머지 조각을 이어 붙임"""
     clean_txt = normalize_for_tts(answer_text)
     chunks = split_sentences_for_tts(clean_txt)
     if not chunks:
         return
+
+    reset_html = """
+    <script>
+    (function() {
+        const pWin = window.parent || window;
+        try {
+            if (pWin._ftiCurrentAudio) {
+                pWin._ftiCurrentAudio.pause();
+                pWin._ftiCurrentAudio.src = '';
+                pWin._ftiCurrentAudio = null;
+            }
+            if (pWin.speechSynthesis) {
+                pWin.speechSynthesis.cancel();
+            }
+        } catch (e) {}
+        pWin._ftiQueuedChunks = [];
+        pWin._ftiQueueIndex = 0;
+        pWin._ftiQueuePlaying = false;
+    })();
+    </script>
+    """
+    components.html(reset_html, height=0, scrolling=False)
 
     # 1) 첫 조각 먼저 합성하여 즉시 재생 시작
     first_mp3 = synthesize_edge_mp3(chunks[0], voice=voice, rate=rate, volume=volume)
@@ -195,7 +212,7 @@ def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: 
 
     play_queued_mp3_chunks([first_mp3], fallback_text=clean_txt)
 
-    # 2) 나머지 조각 순차 합성 후 전체 큐 갱신(첫 조각은 이미 재생 중)
+    # 2) 나머지 조각 순차 합성 후 추가된 조각만 큐에 연결
     if len(chunks) > 1:
         all_mp3 = [first_mp3]
         for c in chunks[1:]:
