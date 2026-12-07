@@ -1480,6 +1480,7 @@ if raw_prompt:
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
 
         if is_voice_query:
+            st.caption(f"🎤 음성질문={is_voice_query} | HAS_EDGE_TTS={HAS_EDGE_TTS}")
             clean_tts_text = re.split(
                 r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)',
                 answer_text
