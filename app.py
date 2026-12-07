@@ -1480,7 +1480,6 @@ if raw_prompt:
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
 
         if is_voice_query:
-            st.caption(f"🎤 음성질문={is_voice_query} | HAS_EDGE_TTS={HAS_EDGE_TTS}")
             clean_tts_text = re.split(
                 r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)',
                 answer_text
@@ -1536,11 +1535,10 @@ if raw_prompt:
                     edge_err = str(e)
                     mp3_items = []
 
-            st.caption(f"진단: HAS_EDGE_TTS={HAS_EDGE_TTS}, 청크={len(chunks)}개, MP3={len(mp3_items)}개, 오류={edge_err or '없음'}")
+            st.info(f"TTS 상태 → edge-tts 설치: {HAS_EDGE_TTS} | 청크: {len(chunks)} | MP3 생성: {len(mp3_items)} | 오류: {edge_err or '없음'}")
 
             if mp3_items:
-                combined_mp3 = b"".join(mp3_items)
-                st.audio(combined_mp3, format="audio/mp3", autoplay=True)
+                st.audio(b"".join(mp3_items), format="audio/mp3", autoplay=True)
             elif prepared_tts:
                 safe_js_txt = json.dumps(prepared_tts[:1200], ensure_ascii=False)
                 safe_html(f"""
@@ -1560,21 +1558,3 @@ if raw_prompt:
                 }})();
                 </script>
                 """, height=0)
-
-    safe_html("""
-    <script>
-    (function() {
-        const win = window.parent;
-        const doc = win ? win.document : document;
-        setTimeout(function() {
-            try {
-                const msgs = doc.querySelectorAll('[data-testid="stChatMessage"]');
-                const lastMsg = msgs && msgs.length ? msgs[msgs.length - 1] : null;
-                if (lastMsg) {
-                    lastMsg.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                }
-            } catch (e) {}
-        }, 120);
-    })();
-    </script>
-    """, height=0)
