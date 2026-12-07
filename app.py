@@ -934,6 +934,17 @@ with st.sidebar:
             if (window._pendingVoiceSubmit) {
                 window._pendingVoiceSubmit = false;
                 const finalQuery = (accumulatedText || liveTranscript.innerText || "").trim();
+                const isEmptyQuery = !finalQuery || finalQuery === '대기 중...' || finalQuery === '말씀해 주세요...';
+
+                if (isEmptyQuery) {
+                    liveTranscript.innerText = "대기 중... (이전 대답 이어듣기)";
+                    const pWin = window.parent || window;
+                    if (typeof pWin._ftiResumeSpeechIfPaused === 'function') {
+                        pWin._ftiResumeSpeechIfPaused();
+                    }
+                    return;
+                }
+
                 liveTranscript.innerText = "전송 중: " + finalQuery;
                 submitToStreamlitChat(finalQuery);
             }
@@ -970,8 +981,16 @@ with st.sidebar:
             isVoiceActive = true;
             updateVoiceButtonUI(true);
             playBeep('start');
-            if ('speechSynthesis' in window.parent) {
-                window.parent.speechSynthesis.cancel();
+            const pWin = window.parent || window;
+            if (typeof pWin._ftiPauseSpeechForVoice === 'function') {
+                pWin._ftiPauseSpeechForVoice();
+            } else {
+                if ('speechSynthesis' in pWin) {
+                    pWin.speechSynthesis.cancel();
+                }
+                pWin.document.querySelectorAll('audio').forEach((el) => {
+                    try { el.pause(); } catch (e) {}
+                });
             }
             if (recognition) {
                 try { recognition.start(); } catch(e) {}
@@ -988,21 +1007,52 @@ with st.sidebar:
     }
 
     function handleBackquote(event) {
-        if (event.code === 'Backquote' || event.key === '`') {
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.repeat) return;
-            toggleVoice();
+        const isBackquote = (event.code === 'Backquote') || (event.key === '`') || (event.keyCode === 192);
+        if (!isBackquote) return;
+
+        // 채팅 입력창에 백쿼트 문자가 찍히는 것 방지
+        const activeTag = (parentDoc.activeElement && parentDoc.activeElement.tagName) ? parentDoc.activeElement.tagName.toLowerCase() : '';
+        const isChatInput = !!(parentDoc.activeElement && parentDoc.activeElement.closest && parentDoc.activeElement.closest('[data-testid="stChatInput"]'));
+
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') {
+            event.stopImmediatePropagation();
         }
+        if (event.repeat) return;
+
+        // 혹시 입력창에 `` ` ``가 들어갔다면 즉시 제거
+        if (isChatInput && (activeTag === 'textarea' || activeTag === 'input')) {
+            const el = parentDoc.activeElement;
+            setTimeout(() => {
+                if (el && el.value && el.value.endsWith('`')) {
+                    const nativeSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, "value")?.set;
+                    const cleaned = el.value.slice(0, -1);
+                    if (nativeSetter) {
+                        nativeSetter.call(el, cleaned);
+                    } else {
+                        el.value = cleaned;
+                    }
+                    el.dispatchEvent(new window.parent.Event('input', { bubbles: true }));
+                }
+            }, 0);
+        }
+
+        toggleVoice();
     }
 
     if (window.parent._ftiBackquoteHandler) {
         parentDoc.removeEventListener('keydown', window.parent._ftiBackquoteHandler, true);
     }
+    if (window._ftiLocalBackquoteHandler) {
+        document.removeEventListener('keydown', window._ftiLocalBackquoteHandler, true);
+    }
     window.parent._ftiBackquoteHandler = handleBackquote;
+    window._ftiLocalBackquoteHandler = handleBackquote;
 
     document.addEventListener('keydown', handleBackquote, true);
     parentDoc.addEventListener('keydown', handleBackquote, true);
+
     </script>
     """
     safe_html(stt_html, height=175)

@@ -116,6 +116,18 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         const chunksB64 = {json.dumps(b64_list)};
         const fallbackText = {fallback_json};
 
+        document.addEventListener('keydown', function(e) {{
+            if ((e.code === 'Backquote' || e.key === '`' || e.keyCode === 192) && window.parent && typeof window.parent._ftiBackquoteHandler === 'function') {{
+                e.preventDefault();
+                e.stopPropagation();
+                if (typeof e.stopImmediatePropagation === 'function') {{
+                    e.stopImmediatePropagation();
+                }}
+                if (e.repeat) return;
+                window.parent._ftiBackquoteHandler(e);
+            }}
+        }}, true);
+
         if (!chunksB64 || chunksB64.length === 0) {{
             if (fallbackText && 'speechSynthesis' in pWin) {{
                 pWin.speechSynthesis.cancel();
