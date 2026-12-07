@@ -1480,54 +1480,57 @@ if raw_prompt:
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
 
         if is_voice_query:
-            body_only_lines = [
-                ln for ln in answer_text.splitlines()
-                if ln.strip()
-                and ln.strip() != "---"
-                and not ln.strip().startswith(("📚", "⚠️", "⏱️"))
-            ]
-            clean_tts_text = "\n".join(body_only_lines).replace("*", "").replace("#", "").replace("`", "").strip()
+            voice_signature = f"{st.session_state.get('voice_turn_id', 0)}::{hash(answer_text)}"
+            if st.session_state.get("last_spoken_signature") != voice_signature and not st.session_state.get("voice_stopped", False):
+                body_only_lines = [
+                    ln for ln in answer_text.splitlines()
+                    if ln.strip()
+                    and ln.strip() != "---"
+                    and not ln.strip().startswith(("📚", "⚠️", "⏱️"))
+                ]
+                clean_tts_text = "\n".join(body_only_lines).replace("*", "").replace("#", "").replace("`", "").strip()
 
-            def normalize_for_tts(txt: str) -> str:
-                txt = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', txt)
-                txt = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', txt).replace("→", "에서 ")
-                txt = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', txt)
-                txt = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', txt)
-                txt = re.sub(r'(?<!\S)\+(?!\S)', ' ', txt)
-                txt = txt.replace(";", " ").replace(":", " ")
-                txt = re.sub(r'\s*\n+\s*', '. ', txt)
-                txt = re.sub(r'\.{2,}', '.', txt)
-                txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
-                return txt
+                def normalize_for_tts(txt: str) -> str:
+                    txt = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', txt)
+                    txt = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', txt).replace("→", "에서 ")
+                    txt = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', txt)
+                    txt = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', txt)
+                    txt = re.sub(r'(?<!\S)\+(?!\S)', ' ', txt)
+                    txt = txt.replace(";", " ").replace(":", " ")
+                    txt = re.sub(r'\s*\n+\s*', '. ', txt)
+                    txt = re.sub(r'\.{2,}', '.', txt)
+                    txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
+                    return txt
 
-            prepared_tts = normalize_for_tts(clean_tts_text)[:1000]
+                prepared_tts = normalize_for_tts(clean_tts_text)[:1000]
 
-            chunks = []
-            if prepared_tts:
-                chunks = [prepared_tts[i:i+280] for i in range(0, len(prepared_tts), 280)]
+                chunks = []
+                if prepared_tts:
+                    chunks = [prepared_tts[i:i+280] for i in range(0, len(prepared_tts), 280)]
 
-            mp3_items = []
-            edge_err = ""
-            if HAS_EDGE_TTS and chunks:
-                async def _gen_chunks(text_list):
-                    out = []
-                    for t in text_list:
-                        if not t:
-                            continue
-                        comm = edge_tts.Communicate(t, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
-                        buf = bytearray()
-                        async for item in comm.stream():
-                            if item["type"] == "audio":
-                                buf.extend(item["data"])
-                        if buf:
-                            out.append(bytes(buf))
-                    return out
+                mp3_items = []
+                edge_err = ""
+                if HAS_EDGE_TTS and chunks:
+                    async def _gen_chunks(text_list):
+                        out = []
+                        for t in text_list:
+                            if not t:
+                                continue
+                            comm = edge_tts.Communicate(t, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
+                            buf = bytearray()
+                            async for item in comm.stream():
+                                if item["type"] == "audio":
+                                    buf.extend(item["data"])
+                            if buf:
+                                out.append(bytes(buf))
+                        return out
 
-                try:
-                    mp3_items = asyncio.run(_gen_chunks(chunks))
-                except Exception as e:
-                    edge_err = str(e)
-                    mp3_items = []
+                    try:
+                        mp3_items = asyncio.run(_gen_chunks(chunks))
+                    except Exception as e:
+                        edge_err = str(e)
+                        mp3_items = []
 
-            if mp3_items:
-                st.audio(b"".join(mp3_items), format="audio/mp3", autoplay=True)
+                if mp3_items:
+                    st.session_state["last_spoken_signature"] = voice_signature
+                    st.audio(b"".join(mp3_items), format="audio/mp3", autoplay=True)
