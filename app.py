@@ -1409,7 +1409,6 @@ if raw_prompt:
     file_label = f"📎 **첨부 파일 ({len(active_file)}개):** {file_names}\n\n" if active_file else ""
     st.session_state.messages.append({"role": "user", "content": file_label + corrected_input})
 
-    # 이전 재생 중인 오디오/TTS 정지
     safe_html("""
     <script>
     (function() {
@@ -1420,8 +1419,6 @@ if raw_prompt:
                 p._ftiCurrentAudio.pause();
                 p._ftiCurrentAudio = null;
             }
-            p._ftiAudioQueue = [];
-            p._ftiIsPlaying = false;
             if (p.speechSynthesis) {
                 p.speechSynthesis.cancel();
             }
@@ -1506,7 +1503,7 @@ if raw_prompt:
 
             chunks, current = [], ""
             for s in raw_sentences:
-                if len(current) + len(s) + 1 <= 240:
+                if len(current) + len(s) + 1 <= 280:
                     current = (current + " " + s).strip()
                 else:
                     if current:
@@ -1538,55 +1535,12 @@ if raw_prompt:
                     edge_err = str(e)
                     mp3_items = []
 
+            st.caption(f"진단: HAS_EDGE_TTS={HAS_EDGE_TTS}, 청크={len(chunks)}개, MP3={len(mp3_items)}개, 오류={edge_err or '없음'}")
+
             if mp3_items:
-                # 브라우저 자동재생이 막혀도 현장에서 바로 다시 누를 수 있도록 플레이어 제공
-                st.audio(b"".join(mp3_items), format="audio/mp3", autoplay=True)
-                urls_b64 = [f"data:audio/mp3;base64,{base64.b64encode(b).decode('utf-8')}" for b in mp3_items]
-                safe_html(f"""
-                <script>
-                (function() {{
-                    const win = window.parent;
-                    if (!win) return;
-                    try {{
-                        if (win._ftiCurrentAudio) {{
-                            win._ftiCurrentAudio.pause();
-                            win._ftiCurrentAudio = null;
-                        }}
-                        win._ftiAudioQueue = {json.dumps(urls_b64)};
-                        win._ftiIsPlaying = false;
-                        win._ftiPlayNext = function() {{
-                            if (win._ftiIsPlaying || !win._ftiAudioQueue || win._ftiAudioQueue.length === 0) return;
-                            win._ftiIsPlaying = true;
-                            const src = win._ftiAudioQueue.shift();
-                            const audio = new win.Audio(src);
-                            audio.volume = 1.0;
-                            win._ftiCurrentAudio = audio;
-                            audio.onended = function() {{
-                                win._ftiCurrentAudio = null;
-                                win._ftiIsPlaying = false;
-                                win._ftiPlayNext();
-                            }};
-                            audio.onerror = function() {{
-                                win._ftiCurrentAudio = null;
-                                win._ftiIsPlaying = false;
-                                win._ftiPlayNext();
-                            }};
-                            const p = audio.play();
-                            if (p && typeof p.catch === 'function') {{
-                                p.catch(function() {{
-                                    win._ftiCurrentAudio = null;
-                                    win._ftiIsPlaying = false;
-                                }});
-                            }}
-                        }};
-                        win._ftiPlayNext();
-                    }} catch (e) {{}}
-                }})();
-                </script>
-                """, height=0)
+                combined_mp3 = b"".join(mp3_items)
+                st.audio(combined_mp3, format="audio/mp3", autoplay=True)
             elif prepared_tts:
-                if edge_err:
-                    st.caption(f"⚠️ edge-tts 미사용/오류: {edge_err} (브라우저 음성 대체)")
                 safe_js_txt = json.dumps(prepared_tts[:1200], ensure_ascii=False)
                 safe_html(f"""
                 <script>
@@ -1606,7 +1560,6 @@ if raw_prompt:
                 </script>
                 """, height=0)
 
-    # 답변 말풍선 상단이 보이도록 부드럽게 위치 맞춤 (질문 위치로 되돌리지 않음)
     safe_html("""
     <script>
     (function() {
@@ -1617,7 +1570,7 @@ if raw_prompt:
                 const msgs = doc.querySelectorAll('[data-testid="stChatMessage"]');
                 const lastMsg = msgs && msgs.length ? msgs[msgs.length - 1] : null;
                 if (lastMsg) {
-                    lastMsg.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    lastMsg.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 }
             } catch (e) {}
         }, 120);
