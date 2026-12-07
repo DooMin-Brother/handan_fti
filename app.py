@@ -1621,8 +1621,10 @@ if raw_prompt:
                         safe_html(f"""
                         <script>
                         const newUrls = {json.dumps(audio_urls)};
-                        window.parent._ftiAudioQueue = window.parent._ftiAudioQueue.concat(newUrls);
-                        window.parent._ftiPlayNext();
+                        window.parent._ftiAudioQueue = (window.parent._ftiAudioQueue || []).concat(newUrls);
+                        if (typeof window.parent._ftiPlayNext === 'function') {{
+                            window.parent._ftiPlayNext();
+                        }}
                         </script>
                         """, height=0)
                     tts_played = True
