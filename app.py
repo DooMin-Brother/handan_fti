@@ -1534,20 +1534,24 @@ if raw_prompt:
                             buf.extend(item["data"])
                     return bytes(buf)
 
-                async def _gen_chunks_parallel(text_list):
-                    tasks = [_gen_one_chunk(t) for t in text_list if t]
-                    results = await asyncio.gather(*tasks, return_exceptions=True)
-                    valid = []
-                    errs = []
-                    for r in results:
-                        if isinstance(r, Exception):
-                            errs.append(str(r))
-                        elif r:
-                            valid.append(r)
-                    return valid, (" / ".join(errs) if errs and not valid else "")
+                async def _gen_first_then_rest(text_list):
+                    first_bytes = await _gen_one_chunk(text_list[0])
+                    rest_bytes = []
+                    if len(text_list) > 1:
+                        rest_raw = await asyncio.gather(
+                            *[_gen_one_chunk(t) for t in text_list[1:] if t],
+                            return_exceptions=True,
+                        )
+                        for r in rest_raw:
+                            if isinstance(r, bytes) and r:
+                                rest_bytes.append(r)
+                    return first_bytes, rest_bytes
 
                 try:
-                    mp3_items, edge_err = asyncio.run(_gen_chunks_parallel(chunks))
+                    first_b, rest_b = asyncio.run(_gen_first_then_rest(chunks))
+                    if first_b:
+                        mp3_items.append(first_b)
+                    mp3_items.extend(rest_b)
                 except Exception as e:
                     edge_err = str(e)
                     mp3_items = []
