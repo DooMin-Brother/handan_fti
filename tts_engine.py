@@ -133,26 +133,35 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         if (!Array.isArray(pWin._ftiQueuedChunks)) {{
             pWin._ftiQueuedChunks = [];
             pWin._ftiQueueIndex = 0;
+            pWin._ftiResumeIndex = 0;
             pWin._ftiQueuePlaying = false;
         }}
 
-        function playNext() {{
-            if (pWin._ftiQueueIndex >= pWin._ftiQueuedChunks.length) {{
+        function playFrom(startIdx) {{
+            if (!Array.isArray(pWin._ftiQueuedChunks) || startIdx >= pWin._ftiQueuedChunks.length) {{
                 pWin._ftiQueuePlaying = false;
                 pWin._ftiCurrentAudio = null;
+                pWin._ftiHasPausedSpeech = false;
                 return;
             }}
+            pWin._ftiQueueIndex = startIdx;
+            pWin._ftiResumeIndex = startIdx;
             pWin._ftiQueuePlaying = true;
-            const b64 = pWin._ftiQueuedChunks[pWin._ftiQueueIndex++];
+            pWin._ftiHasPausedSpeech = false;
+
+            const currentIdx = pWin._ftiQueueIndex++;
+            const b64 = pWin._ftiQueuedChunks[currentIdx];
             const audio = new pWin.Audio("data:audio/mp3;base64," + b64);
             audio.preload = "auto";
             pWin._ftiCurrentAudio = audio;
 
             audio.onended = function() {{
-                playNext();
+                pWin._ftiResumeIndex = pWin._ftiQueueIndex;
+                playFrom(pWin._ftiQueueIndex);
             }};
             audio.onerror = function() {{
-                playNext();
+                pWin._ftiResumeIndex = pWin._ftiQueueIndex;
+                playFrom(pWin._ftiQueueIndex);
             }};
 
             const playPromise = audio.play();
@@ -161,12 +170,63 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
             }}
         }}
 
-        // 기존 큐보다 길어졌을 때(새 청크가 추가됐을 때)만 뒤쪽 조각을 큐에 붙임
+        pWin._ftiPlayFrom = playFrom;
+
+        pWin._ftiPauseSpeechForVoice = function() {{
+            try {{
+                if (pWin._ftiCurrentAudio && !pWin._ftiCurrentAudio.paused) {{
+                    pWin._ftiCurrentAudio.pause();
+                    // 현재 재생 중이던 조각 인덱스부터 다시 이어 들을 수 있도록 보존
+                    pWin._ftiResumeIndex = Math.max(0, (pWin._ftiQueueIndex || 1) - 1);
+                    pWin._ftiHasPausedSpeech = true;
+                }} else if (Array.isArray(pWin._ftiQueuedChunks) && pWin._ftiResumeIndex < pWin._ftiQueuedChunks.length) {{
+                    pWin._ftiHasPausedSpeech = true;
+                }}
+                if (pWin.speechSynthesis && pWin.speechSynthesis.speaking) {{
+                    pWin.speechSynthesis.cancel();
+                    pWin._ftiHasPausedSpeech = true;
+                }}
+            }} catch (e) {{}}
+            pWin._ftiQueuePlaying = false;
+        }};
+
+        pWin._ftiResumeSpeechIfPaused = function() {{
+            try {{
+                if (pWin._ftiHasPausedSpeech && Array.isArray(pWin._ftiQueuedChunks) && pWin._ftiQueuedChunks.length > 0) {{
+                    const targetIdx = Math.min(
+                        Math.max(0, pWin._ftiResumeIndex || 0),
+                        pWin._ftiQueuedChunks.length - 1
+                    );
+                    playFrom(targetIdx);
+                    return true;
+                }}
+            }} catch (e) {{}}
+            return false;
+        }};
+
+        pWin._ftiClearSpeechQueue = function() {{
+            try {{
+                if (pWin._ftiCurrentAudio) {{
+                    pWin._ftiCurrentAudio.pause();
+                    pWin._ftiCurrentAudio.src = '';
+                    pWin._ftiCurrentAudio = null;
+                }}
+                if (pWin.speechSynthesis) {{
+                    pWin.speechSynthesis.cancel();
+                }}
+            }} catch (e) {{}}
+            pWin._ftiQueuedChunks = [];
+            pWin._ftiQueueIndex = 0;
+            pWin._ftiResumeIndex = 0;
+            pWin._ftiQueuePlaying = false;
+            pWin._ftiHasPausedSpeech = false;
+        }};
+
         if (chunksB64.length > pWin._ftiQueuedChunks.length) {{
             const newParts = chunksB64.slice(pWin._ftiQueuedChunks.length);
             pWin._ftiQueuedChunks = pWin._ftiQueuedChunks.concat(newParts);
-            if (!pWin._ftiQueuePlaying) {{
-                playNext();
+            if (!pWin._ftiQueuePlaying && !pWin._ftiHasPausedSpeech) {{
+                playFrom(pWin._ftiQueueIndex || 0);
             }}
         }}
     }})();
@@ -176,7 +236,7 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
 
 
 def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%"):
-    """새 답변 시작 시 큐를 초기화하고 첫 조각 즉시 재생 뒤 나머지 조각을 이어 붙임"""
+    """새 답변 시작 시 이전 큐를 초기화하고 첫 조각 즉시 재생 뒤 나머지 조각을 이어 붙임"""
     clean_txt = normalize_for_tts(answer_text)
     chunks = split_sentences_for_tts(clean_txt)
     if not chunks:
@@ -186,25 +246,30 @@ def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: 
     <script>
     (function() {
         const pWin = window.parent || window;
-        try {
-            if (pWin._ftiCurrentAudio) {
-                pWin._ftiCurrentAudio.pause();
-                pWin._ftiCurrentAudio.src = '';
-                pWin._ftiCurrentAudio = null;
-            }
-            if (pWin.speechSynthesis) {
-                pWin.speechSynthesis.cancel();
-            }
-        } catch (e) {}
-        pWin._ftiQueuedChunks = [];
-        pWin._ftiQueueIndex = 0;
-        pWin._ftiQueuePlaying = false;
+        if (typeof pWin._ftiClearSpeechQueue === 'function') {
+            pWin._ftiClearSpeechQueue();
+        } else {
+            try {
+                if (pWin._ftiCurrentAudio) {
+                    pWin._ftiCurrentAudio.pause();
+                    pWin._ftiCurrentAudio.src = '';
+                    pWin._ftiCurrentAudio = null;
+                }
+                if (pWin.speechSynthesis) {
+                    pWin.speechSynthesis.cancel();
+                }
+            } catch (e) {}
+            pWin._ftiQueuedChunks = [];
+            pWin._ftiQueueIndex = 0;
+            pWin._ftiResumeIndex = 0;
+            pWin._ftiQueuePlaying = false;
+            pWin._ftiHasPausedSpeech = false;
+        }
     })();
     </script>
     """
     components.html(reset_html, height=0, scrolling=False)
 
-    # 1) 첫 조각 먼저 합성하여 즉시 재생 시작
     first_mp3 = synthesize_edge_mp3(chunks[0], voice=voice, rate=rate, volume=volume)
     if not first_mp3:
         play_queued_mp3_chunks([], fallback_text=clean_txt)
@@ -212,7 +277,6 @@ def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: 
 
     play_queued_mp3_chunks([first_mp3], fallback_text=clean_txt)
 
-    # 2) 나머지 조각 순차 합성 후 추가된 조각만 큐에 연결
     if len(chunks) > 1:
         all_mp3 = [first_mp3]
         for c in chunks[1:]:
