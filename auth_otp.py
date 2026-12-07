@@ -13,7 +13,7 @@ def _get_webhook_url() -> str:
     return str(os.environ.get("AUTH_WEBHOOK_URL") or "").strip()
 
 
-def call_auth_webhook(payload: dict, timeout: int = 20) -> dict:
+def call_auth_webhook(payload: dict, timeout: int = 30) -> dict:
     webhook_url = _get_webhook_url()
     if not webhook_url:
         return {
