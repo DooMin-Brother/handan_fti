@@ -1499,18 +1499,25 @@ if raw_prompt:
                 return txt
 
             prepared_tts = normalize_for_tts(clean_tts_text)
-            raw_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', prepared_tts) if s.strip()]
+            raw_sentences = [
+                s.strip()
+                for s in re.split(r'(?<=[.!?。])\s*|\n+', prepared_tts)
+                if s.strip()
+            ]
 
             chunks, current = [], ""
             for s in raw_sentences:
                 if len(current) + len(s) + 1 <= 280:
-                    current = (current + " " + s).strip()
+                    current = (current + " " + s).strip() if current else s
                 else:
                     if current:
                         chunks.append(current)
-                    current = s
+                    current = s[:280]
             if current:
                 chunks.append(current)
+
+            if not chunks and prepared_tts:
+                chunks = [prepared_tts[i:i+280] for i in range(0, min(len(prepared_tts), 1400), 280)]
 
             mp3_items = []
             edge_err = ""
