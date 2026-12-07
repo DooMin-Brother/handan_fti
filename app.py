@@ -1480,11 +1480,13 @@ if raw_prompt:
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
 
         if is_voice_query:
-            clean_tts_text = re.split(
-                r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)',
-                answer_text
-            )[0]
-            clean_tts_text = clean_tts_text.replace("*", "").replace("#", "").replace("`", "").strip()
+            body_only_lines = [
+                ln for ln in answer_text.splitlines()
+                if ln.strip()
+                and ln.strip() != "---"
+                and not ln.strip().startswith(("📚", "⚠️", "⏱️"))
+            ]
+            clean_tts_text = "\n".join(body_only_lines).replace("*", "").replace("#", "").replace("`", "").strip()
 
             def normalize_for_tts(txt: str) -> str:
                 txt = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', txt)
