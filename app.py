@@ -1627,9 +1627,9 @@ if raw_prompt:
                         """, height=0)
                     tts_played = True
             except Exception as e:
-                st.warning(f"⚠️ edge-tts 오류: {e}")
+                st.caption(f"⚠️ edge-tts 오류: {e}")
                 tts_played = False
 
         if not tts_played and prepared_tts:
-            st.caption("🔈 브라우저 기본 음성(speechSynthesis)으로 대체 출력")
+            st.caption("🔈 브라우저 음성으로 전환 출력")
             speak_browser_tts(prepared_tts)
