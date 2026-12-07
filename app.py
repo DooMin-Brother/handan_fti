@@ -1524,22 +1524,30 @@ if raw_prompt:
             mp3_items = []
             edge_err = ""
             if HAS_EDGE_TTS and chunks:
-                async def _gen_chunks(text_list):
-                    out = []
-                    for t in text_list:
-                        if not t:
-                            continue
-                        comm = edge_tts.Communicate(t, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
-                        buf = bytearray()
-                        async for item in comm.stream():
-                            if item["type"] == "audio":
-                                buf.extend(item["data"])
-                        if buf:
-                            out.append(bytes(buf))
-                    return out
+                async def _gen_one_chunk(t: str) -> bytes:
+                    if not t:
+                        return b""
+                    comm = edge_tts.Communicate(t, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
+                    buf = bytearray()
+                    async for item in comm.stream():
+                        if item["type"] == "audio":
+                            buf.extend(item["data"])
+                    return bytes(buf)
+
+                async def _gen_chunks_parallel(text_list):
+                    tasks = [_gen_one_chunk(t) for t in text_list if t]
+                    results = await asyncio.gather(*tasks, return_exceptions=True)
+                    valid = []
+                    errs = []
+                    for r in results:
+                        if isinstance(r, Exception):
+                            errs.append(str(r))
+                        elif r:
+                            valid.append(r)
+                    return valid, (" / ".join(errs) if errs and not valid else "")
 
                 try:
-                    mp3_items = asyncio.run(_gen_chunks(chunks))
+                    mp3_items, edge_err = asyncio.run(_gen_chunks_parallel(chunks))
                 except Exception as e:
                     edge_err = str(e)
                     mp3_items = []
