@@ -1484,154 +1484,29 @@ if raw_prompt:
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
     
     if is_voice_query:
-        tts_slot = st.empty()
         clean_tts_text = re.split(
             r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)',
             answer_text
         )[0]
         clean_tts_text = clean_tts_text.replace("*", "").replace("#", "").replace("`", "").strip()
+        clean_tts_text = re.sub(r'\s*\n+\s*', '. ', clean_tts_text)
+        clean_tts_text = re.sub(r'[ \t]{2,}', ' ', clean_tts_text).strip()
 
-        def normalize_for_tts(txt: str) -> str:
-            txt = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', txt)
-            txt = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', txt).replace("→", "에서 ")
-            txt = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', txt)
-            txt = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', txt)
-            txt = re.sub(r'(?<!\S)\+(?!\S)', ' ', txt)
-            txt = txt.replace(";", " ").replace(":", " ")
-            txt = re.sub(r'\s*\n+\s*', '. ', txt)
-            txt = re.sub(r'\.{2,}', '.', txt)
-            txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
-            return txt
-
-        prepared_tts = normalize_for_tts(clean_tts_text)
-        raw_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', prepared_tts) if s.strip()]
-
-        chunks, current = [], ""
-        for s in raw_sentences:
-            if len(current) + len(s) + 1 <= 260:
-                current = (current + " " + s).strip()
-            else:
-                if current:
-                    chunks.append(current)
-                current = s
-        if current:
-            chunks.append(current)
-
-        safe_html("""
+        safe_tts_json = json.dumps(clean_tts_text[:1200], ensure_ascii=False)
+        safe_html(f"""
         <script>
-        if (window.parent._ftiCurrentAudio) {
-            window.parent._ftiCurrentAudio.pause();
-            window.parent._ftiCurrentAudio = null;
-        }
-        window.parent._ftiAudioQueue = [];
-        window.parent._ftiIsPlaying = false;
-        window.parent._ftiPaused = false;
-
-        window.parent._ftiToggleAudio = function() {
-            if (!window.parent._ftiPaused) {
-                window.parent._ftiPaused = true;
-                if (window.parent._ftiCurrentAudio) {
-                    window.parent._ftiCurrentAudio.pause();
-                }
-                if (window.parent.speechSynthesis && window.parent.speechSynthesis.speaking) {
-                    window.parent.speechSynthesis.pause();
-                }
-            } else {
-                window.parent._ftiPaused = false;
-                if (window.parent._ftiCurrentAudio && window.parent._ftiCurrentAudio.paused) {
-                    window.parent._ftiCurrentAudio.play().catch(function() {
-                        window.parent._ftiCurrentAudio = null;
-                        window.parent._ftiIsPlaying = false;
-                        window.parent._ftiPlayNext();
-                    });
-                } else {
-                    window.parent._ftiIsPlaying = false;
-                    window.parent._ftiPlayNext();
-                }
-                if (window.parent.speechSynthesis && window.parent.speechSynthesis.paused) {
-                    window.parent.speechSynthesis.resume();
-                }
-            }
-        };
-
-        window.parent._ftiPlayNext = function() {
-            if (window.parent._ftiPaused || window.parent._ftiIsPlaying || window.parent._ftiAudioQueue.length === 0) return;
-            window.parent._ftiIsPlaying = true;
-            const src = window.parent._ftiAudioQueue.shift();
-            const audio = new window.parent.Audio(src);
-            audio.playbackRate = 1.0;
-            audio.volume = 1.0;
-            window.parent._ftiCurrentAudio = audio;
-            audio.onended = function() {
-                window.parent._ftiCurrentAudio = null;
-                window.parent._ftiIsPlaying = false;
-                window.parent._ftiPlayNext();
-            };
-            audio.onerror = function() {
-                window.parent._ftiCurrentAudio = null;
-                window.parent._ftiIsPlaying = false;
-                window.parent._ftiPlayNext();
-            };
-            const playPromise = audio.play();
-            if (playPromise && typeof playPromise.catch === 'function') {
-                playPromise.catch(function() {
-                    window.parent._ftiCurrentAudio = null;
-                    window.parent._ftiIsPlaying = false;
-                });
-            }
-        };
-
-        if (window.parent._ftiEscHandler) {
-            window.parent.removeEventListener("keydown", window.parent._ftiEscHandler, true);
-        }
-        window.parent._ftiEscHandler = function(e) {
-            if (e.key === "Escape" && !e.repeat) {
-                e.preventDefault();
-                e.stopPropagation();
-                window.parent._ftiToggleAudio();
-            }
-        };
-        window.parent.addEventListener("keydown", window.parent._ftiEscHandler, true);
+        (function() {{
+            const win = window.parent;
+            const txt = {safe_tts_json};
+            if (!win || !('speechSynthesis' in win) || !txt) return;
+            try {{
+                win.speechSynthesis.cancel();
+                const utter = new win.SpeechSynthesisUtterance(txt);
+                utter.lang = 'ko-KR';
+                utter.rate = 1.15;
+                utter.volume = 1.0;
+                win.speechSynthesis.speak(utter);
+            }} catch (e) {{}}
+        }})();
         </script>
         """, height=0)
-
-        tts_played = False
-        if HAS_EDGE_TTS and chunks:
-            async def generate_tts_bytes(text):
-                if not text:
-                    return b""
-                communicate = edge_tts.Communicate(text, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
-                audio_data = b""
-                async for chunk in communicate.stream():
-                    if chunk["type"] == "audio":
-                        audio_data += chunk["data"]
-                return audio_data
-
-            try:
-                audio_urls = []
-                for chunk_text in chunks:
-                    audio_bytes = asyncio.run(generate_tts_bytes(chunk_text))
-                    if audio_bytes:
-                        b64_audio = base64.b64encode(audio_bytes).decode("utf-8")
-                        audio_urls.append(f"data:audio/mp3;base64,{b64_audio}")
-
-                st.caption(f"🔊 음성 청크 생성: {len(audio_urls)}/{len(chunks)}개")
-                if audio_urls:
-                    with tts_slot:
-                        safe_html(f"""
-                        <script>
-                        const newUrls = {json.dumps(audio_urls)};
-                        window.parent._ftiAudioQueue = (window.parent._ftiAudioQueue || []).concat(newUrls);
-                        if (typeof window.parent._ftiPlayNext === 'function') {{
-                            window.parent._ftiPlayNext();
-                        }}
-                        </script>
-                        """, height=0)
-                    tts_played = True
-            except Exception as e:
-                st.caption(f"⚠️ edge-tts 오류: {e}")
-                tts_played = False
-
-        if not tts_played and prepared_tts:
-            st.caption("🔈 브라우저 음성으로 전환 출력")
-            speak_browser_tts(prepared_tts)
