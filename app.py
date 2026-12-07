@@ -1500,17 +1500,11 @@ if raw_prompt:
                 txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
                 return txt
 
-            prepared_tts = normalize_for_tts(clean_tts_text)
-            sentences = [
-                s.strip()
-                for s in re.split(r'(?<=[.!?。])\s*', prepared_tts)
-                if s.strip()
-            ]
-            short_tts_text = " ".join(sentences[:3])[:260].strip()
+            prepared_tts = normalize_for_tts(clean_tts_text)[:1000]
 
             chunks = []
-            if short_tts_text:
-                chunks = [short_tts_text[i:i+280] for i in range(0, len(short_tts_text), 280)]
+            if prepared_tts:
+                chunks = [prepared_tts[i:i+280] for i in range(0, len(prepared_tts), 280)]
 
             mp3_items = []
             edge_err = ""
