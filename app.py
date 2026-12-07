@@ -1489,24 +1489,96 @@ if raw_prompt:
             answer_text
         )[0]
         clean_tts_text = clean_tts_text.replace("*", "").replace("#", "").replace("`", "").strip()
-        clean_tts_text = re.sub(r'\s*\n+\s*', '. ', clean_tts_text)
-        clean_tts_text = re.sub(r'[ \t]{2,}', ' ', clean_tts_text).strip()
 
-        safe_tts_json = json.dumps(clean_tts_text[:1200], ensure_ascii=False)
-        safe_html(f"""
-        <script>
-        (function() {{
-            const win = window.parent;
-            const txt = {safe_tts_json};
-            if (!win || !('speechSynthesis' in win) || !txt) return;
-            try {{
-                win.speechSynthesis.cancel();
-                const utter = new win.SpeechSynthesisUtterance(txt);
-                utter.lang = 'ko-KR';
-                utter.rate = 1.15;
-                utter.volume = 1.0;
-                win.speechSynthesis.speak(utter);
-            }} catch (e) {{}}
-        }})();
-        </script>
-        """, height=0)
+        def normalize_for_tts(txt: str) -> str:
+            txt = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', txt)
+            txt = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', txt).replace("→", "에서 ")
+            txt = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', txt)
+            txt = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', txt)
+            txt = re.sub(r'(?<!\S)\+(?!\S)', ' ', txt)
+            txt = txt.replace(";", " ").replace(":", " ")
+            txt = re.sub(r'\s*\n+\s*', '. ', txt)
+            txt = re.sub(r'\.{2,}', '.', txt)
+            txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
+            return txt
+
+        prepared_tts = normalize_for_tts(clean_tts_text)
+        raw_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', prepared_tts) if s.strip()]
+
+        chunks, current = [], ""
+        for s in raw_sentences:
+            if len(current) + len(s) + 1 <= 300:
+                current = (current + " " + s).strip()
+            else:
+                if current:
+                    chunks.append(current)
+                current = s
+        if current:
+            chunks.append(current)
+
+        audio_bytes_list = []
+        edge_err = ""
+        if HAS_EDGE_TTS and chunks:
+            async def _gen_all_tts(text_list):
+                results = []
+                for t in text_list:
+                    if not t:
+                        continue
+                    comm = edge_tts.Communicate(t, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
+                    buf = bytearray()
+                    async for item in comm.stream():
+                        if item["type"] == "audio":
+                            buf.extend(item["data"])
+                    if buf:
+                        results.append(bytes(buf))
+                return results
+
+            try:
+                audio_bytes_list = asyncio.run(_gen_all_tts(chunks))
+            except Exception as e:
+                edge_err = str(e)
+                audio_bytes_list = []
+
+        if audio_bytes_list:
+            combined_mp3 = b"".join(audio_bytes_list)
+            b64_full = base64.b64encode(combined_mp3).decode("utf-8")
+            st.audio(combined_mp3, format="audio/mp3", autoplay=True)
+            safe_html(f"""
+            <script>
+            (function() {{
+                const win = window.parent;
+                if (!win) return;
+                try {{
+                    if (win._ftiCurrentAudio) {{
+                        win._ftiCurrentAudio.pause();
+                    }}
+                    const audio = new win.Audio("data:audio/mp3;base64,{b64_full}");
+                    audio.volume = 1.0;
+                    win._ftiCurrentAudio = audio;
+                    audio.play().catch(function() {{}});
+                }} catch (e) {{}}
+            }})();
+            </script>
+            """, height=0)
+        else:
+            if edge_err:
+                st.caption(f"⚠️ edge-tts 미사용/오류: {edge_err}")
+            if prepared_tts:
+                safe_js_txt = json.dumps(prepared_tts[:1500], ensure_ascii=False)
+                safe_html(f"""
+                <script>
+                (function() {{
+                    const win = window.parent;
+                    const txt = {safe_js_txt};
+                    if (!win || !('speechSynthesis' in win) || !txt) return;
+                    try {{
+                        win.speechSynthesis.cancel();
+                        const u = new win.SpeechSynthesisUtterance(txt);
+                        u.lang = 'ko-KR';
+                        u.rate = 1.15;
+                        u.volume = 1.0;
+                        win.speechSynthesis.speak(u);
+                    }} catch (e) {{}}
+                }})();
+                </script>
+                """, height=0)
