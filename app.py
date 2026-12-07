@@ -1438,7 +1438,6 @@ if raw_prompt:
     with st.chat_message("assistant"):
         with st.spinner(spinner_msg):
             answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
-            st.info(f"길이={len(answer_text) if answer_text else 0} / 음성여부={is_voice_query}")
 
         # 1. answer_text에서 '원문 PDF 발췌 참조'와 '소요시간(파일선택 / AI응답 / ⏱)' 줄을 분리
         lines = answer_text.splitlines()
@@ -1483,9 +1482,6 @@ if raw_prompt:
         # 3. 그 아래에 상세 본문 출력
         st.markdown(clean_body if clean_body else answer_text)
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
-        st.success("✅ 답변 말풍선 렌더링 완료")
-
-    scroll_to_message(user_msg_idx)
     
     if is_voice_query:
         tts_slot = st.empty()
