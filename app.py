@@ -79,7 +79,7 @@ div:has(> iframe[height="0"]) {
     overflow-anchor: none !important;
 }
 [data-testid="stMainBlockContainer"] {
-    padding-bottom: 75vh !important;
+    padding-bottom: 120px !important;
 }
 /* 사이드바 섹션·구분선 간격 축소 */
 section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
