@@ -1485,13 +1485,30 @@ if raw_prompt:
     
     if is_voice_query:
         tts_slot = st.empty()
-        clean_tts_text = answer_text.replace("*", "").replace("#", "").replace("`", "").strip()
+        clean_tts_text = re.split(
+            r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)',
+            answer_text
+        )[0]
+        clean_tts_text = clean_tts_text.replace("*", "").replace("#", "").replace("`", "").strip()
 
-        sentences = [s.strip() for s in re.split(r'(?<=[.!?\n])\s+', clean_tts_text) if s.strip()]
+        def normalize_for_tts(txt: str) -> str:
+            txt = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', txt)
+            txt = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', txt).replace("→", "에서 ")
+            txt = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', txt)
+            txt = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', txt)
+            txt = re.sub(r'(?<!\S)\+(?!\S)', ' ', txt)
+            txt = txt.replace(";", " ").replace(":", " ")
+            txt = re.sub(r'\s*\n+\s*', '. ', txt)
+            txt = re.sub(r'\.{2,}', '.', txt)
+            txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
+            return txt
+
+        prepared_tts = normalize_for_tts(clean_tts_text)
+        raw_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', prepared_tts) if s.strip()]
+
         chunks, current = [], ""
-        for s in sentences:
-            limit = 80 if not chunks else 250
-            if len(current) + len(s) <= limit:
+        for s in raw_sentences:
+            if len(current) + len(s) + 1 <= 260:
                 current = (current + " " + s).strip()
             else:
                 if current:
@@ -1555,10 +1572,13 @@ if raw_prompt:
                 window.parent._ftiIsPlaying = false;
                 window.parent._ftiPlayNext();
             };
-            audio.play().catch(function() {
-                window.parent._ftiCurrentAudio = null;
-                window.parent._ftiIsPlaying = false;
-            });
+            const playPromise = audio.play();
+            if (playPromise && typeof playPromise.catch === 'function') {
+                playPromise.catch(function() {
+                    window.parent._ftiCurrentAudio = null;
+                    window.parent._ftiIsPlaying = false;
+                });
+            }
         };
 
         if (window.parent._ftiEscHandler) {
@@ -1576,22 +1596,11 @@ if raw_prompt:
         """, height=0)
 
         tts_played = False
-        st.caption(f"🔍 TTS 진단: HAS_EDGE_TTS={HAS_EDGE_TTS}")
-        if HAS_EDGE_TTS:
+        if HAS_EDGE_TTS and chunks:
             async def generate_tts_bytes(text):
-                text = re.split(r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)', text)[0]
-                text = text.replace("**", "").replace("`", "")
-                text = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', text)
-                text = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', text).replace("→", "에서 ")
-                text = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', text)
-                text = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', text)
-                text = re.sub(r'(?<!\S)\+(?!\S)', ' ', text)
-                text = text.replace(";", " ").replace(":", " ")
-                text = re.sub(r'[ \t]{2,}', ' ', text).strip()
                 if not text:
                     return b""
-
-                communicate = edge_tts.Communicate(text, "ko-KR-SunHiNeural", rate="+20%", volume="+20%")
+                communicate = edge_tts.Communicate(text, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
                 audio_data = b""
                 async for chunk in communicate.stream():
                     if chunk["type"] == "audio":
@@ -1610,7 +1619,7 @@ if raw_prompt:
                     with tts_slot:
                         safe_html(f"""
                         <script>
-                        const newUrls = {audio_urls};
+                        const newUrls = {json.dumps(audio_urls)};
                         window.parent._ftiAudioQueue = window.parent._ftiAudioQueue.concat(newUrls);
                         window.parent._ftiPlayNext();
                         </script>
@@ -1620,14 +1629,5 @@ if raw_prompt:
                 st.caption(f"⚠️ edge-tts 실패(브라우저 음성 대체): {e}")
                 tts_played = False
 
-        if not tts_played:
-            fallback_text = re.split(r'(?:\n\s*---\s*\n)?\s*(?:📚\s*\*{0,2}원문 PDF 발췌 참조|⚠️\s*\*{0,2}매뉴얼 내 일치 페이지 없음|⏱️)', clean_tts_text)[0]
-            fallback_text = fallback_text.replace("**", "").replace("`", "")
-            fallback_text = re.sub(r'([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)', r'\1에서 \2까지', fallback_text)
-            fallback_text = re.sub(r'[~～∼〜˜⁓∽]', '에서 ', fallback_text).replace("→", "에서 ")
-            fallback_text = re.sub(r'\+[-–—―─━－]+|[-–—―─━－=_*]{2,}|//+', ' ', text)
-            fallback_text = re.sub(r'[|│├└┌┐┘┤┬┴┼\[\]]', ' ', fallback_text)
-            fallback_text = re.sub(r'(?<!\S)\+(?!\S)', ' ', fallback_text)
-            fallback_text = fallback_text.replace(";", " ").replace(":", " ")
-            fallback_text = re.sub(r'[ \t]{2,}', ' ', fallback_text).strip()
-            speak_browser_tts(fallback_text)
+        if not tts_played and prepared_tts:
+            speak_browser_tts(prepared_tts)
