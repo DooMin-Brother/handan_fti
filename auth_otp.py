@@ -81,7 +81,10 @@ def render_auth_gate() -> bool:
         )
 
         with tab_login:
-            st.caption("기존 등록 사용자는 이메일 주소만 입력하면 바로 접속됩니다. (30일 경과 시 재인증)")
+            st.caption(
+                "기존 등록 사용자는 이메일 주소만 입력하면 접속됩니다. "
+                "(30일 경과 시 재인증 · 이용 기간 만료 시 [무료 사용 등록] 탭에서 재등록 필요)"
+            )
             login_email = st.text_input(
                 "사용자 이메일 주소",
                 value=st.session_state["pending_email"],
@@ -94,6 +97,8 @@ def render_auth_gate() -> bool:
                     st.warning("올바른 이메일 주소를 입력해 주세요.")
                     return False
 
+                st.session_state["pending_email"] = login_email
+
                 with st.spinner("등록 상태 확인 중..."):
                     res = call_auth_webhook({
                         "action": "request_access",
@@ -101,7 +106,10 @@ def render_auth_gate() -> bool:
                     })
 
                 if not res.get("ok"):
-                    st.error(res.get("message", "접속 확인에 실패했습니다."))
+                    err_msg = res.get("message", "접속 확인에 실패했습니다.")
+                    st.error(err_msg)
+                    if "무료 사용 등록" in err_msg:
+                        st.info("좌측 상단의 **무료 사용 등록** 탭을 눌러 정보를 입력한 뒤 재등록해 주세요.")
                     return False
 
                 if not res.get("need_otp", True):
