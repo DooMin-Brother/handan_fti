@@ -1615,6 +1615,7 @@ if raw_prompt:
                         b64_audio = base64.b64encode(audio_bytes).decode("utf-8")
                         audio_urls.append(f"data:audio/mp3;base64,{b64_audio}")
 
+                st.caption(f"🔊 음성 청크 생성: {len(audio_urls)}/{len(chunks)}개")
                 if audio_urls:
                     with tts_slot:
                         safe_html(f"""
@@ -1626,8 +1627,9 @@ if raw_prompt:
                         """, height=0)
                     tts_played = True
             except Exception as e:
-                st.caption(f"⚠️ edge-tts 실패(브라우저 음성 대체): {e}")
+                st.warning(f"⚠️ edge-tts 오류: {e}")
                 tts_played = False
 
         if not tts_played and prepared_tts:
+            st.caption("🔈 브라우저 기본 음성(speechSynthesis)으로 대체 출력")
             speak_browser_tts(prepared_tts)
