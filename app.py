@@ -11,6 +11,7 @@ import fitz  # PyMuPDF
 import streamlit as st
 import streamlit.components.v1 as components
 from auth_otp import render_login_gate
+from tts_engine import speak_answer_fast
 
 def safe_html(html_str: str, height: int = 120, scrolling: bool = False):
     if not html_str:
