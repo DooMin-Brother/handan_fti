@@ -1484,8 +1484,9 @@ if raw_prompt:
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
 
         if is_voice_query:
+            st.session_state["voice_stopped"] = False
             voice_signature = f"{st.session_state.get('voice_turn_id', 0)}::{hash(answer_text)}"
-            if st.session_state.get("last_spoken_signature") != voice_signature and not st.session_state.get("voice_stopped", False):
+            if st.session_state.get("last_spoken_signature") != voice_signature:
                 body_only_lines = [
                     ln for ln in answer_text.splitlines()
                     if ln.strip()
