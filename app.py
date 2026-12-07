@@ -897,6 +897,10 @@ with st.sidebar:
             recognizing = true;
             isVoiceActive = true;
             accumulatedText = '';
+            const win = window.parent || window;
+            win.document.querySelectorAll('audio').forEach((el) => {
+                try { el.pause(); el.currentTime = 0; } catch (e) {}
+            });
             liveTranscript.innerText = '말씀해 주세요...';
             statusBanner.style.color = '#51cf66';
             statusBanner.innerText = "🟢 음성모드 시작됨 (`키 또는 버튼으로 전송)";
