@@ -1500,81 +1500,30 @@ if raw_prompt:
                 txt = re.sub(r'[ \t]{2,}', ' ', txt).strip()
                 return txt
 
-            prepared_tts = normalize_for_tts(clean_tts_text)
-            raw_sentences = [
+            prepared_tts = normalize_for_tts(clean_tts_text)[:1000]
+            sentences = [
                 s.strip()
                 for s in re.split(r'(?<=[.!?。])\s*|\n+', prepared_tts)
                 if s.strip()
             ]
 
-            chunks, current = [], ""
-            for s in raw_sentences:
-                if len(current) + len(s) + 1 <= 280:
-                    current = (current + " " + s).strip() if current else s
-                else:
-                    if current:
-                        chunks.append(current)
-                    current = s[:280]
-            if current:
-                chunks.append(current)
-
-            if not chunks and prepared_tts:
-                chunks = [prepared_tts[i:i+280] for i in range(0, min(len(prepared_tts), 1400), 280)]
-
-            mp3_items = []
-            edge_err = ""
-            if HAS_EDGE_TTS and chunks:
-                async def _gen_one_chunk(t: str) -> bytes:
-                    if not t:
-                        return b""
-                    comm = edge_tts.Communicate(t, "ko-KR-SunHiNeural", rate="+15%", volume="+20%")
-                    buf = bytearray()
-                    async for item in comm.stream():
-                        if item["type"] == "audio":
-                            buf.extend(item["data"])
-                    return bytes(buf)
-
-                async def _gen_first_then_rest(text_list):
-                    first_bytes = await _gen_one_chunk(text_list[0])
-                    rest_bytes = []
-                    if len(text_list) > 1:
-                        rest_raw = await asyncio.gather(
-                            *[_gen_one_chunk(t) for t in text_list[1:] if t],
-                            return_exceptions=True,
-                        )
-                        for r in rest_raw:
-                            if isinstance(r, bytes) and r:
-                                rest_bytes.append(r)
-                    return first_bytes, rest_bytes
-
-                try:
-                    first_b, rest_b = asyncio.run(_gen_first_then_rest(chunks))
-                    if first_b:
-                        mp3_items.append(first_b)
-                    mp3_items.extend(rest_b)
-                except Exception as e:
-                    edge_err = str(e)
-                    mp3_items = []
-
-            st.info(f"TTS 상태 → edge-tts 설치: {HAS_EDGE_TTS} | 청크: {len(chunks)} | MP3 생성: {len(mp3_items)} | 오류: {edge_err or '없음'}")
-
-            if mp3_items:
-                st.audio(b"".join(mp3_items), format="audio/mp3", autoplay=True)
-            elif prepared_tts:
-                safe_js_txt = json.dumps(prepared_tts[:1200], ensure_ascii=False)
+            if sentences:
+                safe_sentences = json.dumps(sentences, ensure_ascii=False)
                 safe_html(f"""
                 <script>
                 (function() {{
                     const win = window.parent;
-                    const txt = {safe_js_txt};
-                    if (!win || !('speechSynthesis' in win) || !txt) return;
+                    const list = {safe_sentences};
+                    if (!win || !('speechSynthesis' in win) || !Array.isArray(list) || list.length === 0) return;
                     try {{
                         win.speechSynthesis.cancel();
-                        const u = new win.SpeechSynthesisUtterance(txt);
-                        u.lang = 'ko-KR';
-                        u.rate = 1.15;
-                        u.volume = 1.0;
-                        win.speechSynthesis.speak(u);
+                        list.forEach((sentence) => {{
+                            const u = new win.SpeechSynthesisUtterance(sentence);
+                            u.lang = 'ko-KR';
+                            u.rate = 1.15;
+                            u.volume = 1.0;
+                            win.speechSynthesis.speak(u);
+                        }});
                     }} catch (e) {{}}
                 }})();
                 </script>
