@@ -1167,3 +1167,22 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
                 last_names = []
                 for item in ref_info:
                     fname = item.split(" (")[0].strip()
+                    if fname and fname not in last_names:
+                        last_names.append(fname)
+                if last_names:
+                    st.session_state["last_ref_pdfs"] = last_names
+
+            header_tag += f"⏱️ `파일선택 {t_pick:.1f}초 | 발췌 {t_slice:.1f}초 | AI응답 {t_api:.1f}초 (합계 {t_total:.1f}초)`\n\n---\n\n"
+            return header_tag + answer
+
+    except urllib.error.HTTPError as e:
+        err_msg = e.read().decode("utf-8")
+        return f"❌ API 호출 오류 (HTTP {e.code}): {err_msg}"
+    except Exception as e:
+        return f"❌ 통신 중 오류가 발생했습니다: {str(e)}"
+```[cite: 1]
+
+### 왜 그 줄에서 에러가 났는지
+첨부된 코드에는 아래쪽에 `except urllib.error.HTTPError`가 들어 있지만[cite: 1], 실제 실행 중인 파일에서는 **그 아래 `except` 블록이 없거나 들여쓰기가 어긋나 있거나, 바로 위쪽 `try:`/`for` 블록의 들여쓰기가 깨져 있을 때** `fname = item.split(" (")[0].strip()` 줄에서 `expected 'except' or 'finally' block` 에러가 발생합니다.
+
+위 **14줄(`if ref_info:`부터 `except Exception as e:` 끝까지)**을 통째로 선택하신 뒤, 위 코드 블록으로 **그대로 덮어쓰기** 하시면 됩니다[cite: 1].
