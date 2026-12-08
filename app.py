@@ -1522,7 +1522,7 @@ def render_file_badge(file_obj):
 
 if raw_prompt:
     user_input = raw_prompt.text or ""
-    active_file = list(raw_prompt.files) if raw_prompt.files else (list(uploaded_file) if uploaded_file else [])
+    active_file = list(raw_prompt.files) if raw_prompt.files else []
 
     if not user_input and active_file:
         user_input = "이 첨부 파일을 분석하고 문제점이나 핵심 내용을 설명해 줘."
