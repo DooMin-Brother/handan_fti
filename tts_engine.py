@@ -31,6 +31,9 @@ def normalize_for_tts(raw_text: str) -> str:
     txt = txt.replace("**", "").replace("__", "").replace("`", "")
     txt = re.sub(r"^#{1,6}\s*", "", txt, flags=re.MULTILINE)
 
+    # 괄호 안 긴 영문 대문자/코드성 설명 정리 (예: (SMC_AXIS_ERROR_DURING_MOTION) 등)
+    txt = re.sub(r"\([A-Za-z0-9_./\-\s]{18,}\)", " ", txt)
+
     # 범위/화살표/표·구분선 기호 자연어 변환
     txt = re.sub(r"([A-Za-z0-9가-힣._+()-]+)\s*[~～∼〜˜⁓∽]\s*([A-Za-z0-9가-힣._+()-]+)", r"\1에서 \2까지", txt)
     txt = re.sub(r"[~～∼〜˜⁓∽]", "에서 ", txt).replace("→", "에서 ")
@@ -43,16 +46,16 @@ def normalize_for_tts(raw_text: str) -> str:
     txt = re.sub(r"\s*\n+\s*", ". ", txt)
     txt = re.sub(r"\.{2,}", ".", txt)
     txt = re.sub(r"[ \t]{2,}", " ", txt).strip()
-    return txt[:1200]
+    return txt
 
 
 def split_sentences_for_tts(
     clean_text: str,
-    first_min_chars: int = 90,
-    first_max_chars: int = 160,
-    chunk_max_chars: int = 350,
+    first_min_chars: int = 80,
+    first_max_chars: int = 140,
+    chunk_max_chars: int = 240,
 ) -> list[str]:
-    """첫 조각은 빠르게 시작하고, 이후 조각은 크게 묶어 분할 횟수와 끊김을 줄임"""
+    """첫 조각은 빠르게 시작하고, 이후 조각은 240자 내외로 끊어 과도한 길이와 끊김을 줄임"""
     if not clean_text:
         return []
 
@@ -70,6 +73,33 @@ def split_sentences_for_tts(
 
     for part in raw_parts:
         limit = first_max_chars if is_first_chunk else chunk_max_chars
+
+        # 단일 part 자체가 limit를 넘으면 공백 기준으로 잘라 넣음
+        if len(part) > limit:
+            if buf:
+                chunks.append(buf)
+                is_first_chunk = False
+                buf = ""
+            words = part.split()
+            sub_buf = ""
+            for w in words:
+                cur_limit = first_max_chars if is_first_chunk else chunk_max_chars
+                if not sub_buf:
+                    sub_buf = w
+                elif len(sub_buf) + 1 + len(w) <= cur_limit:
+                    sub_buf = f"{sub_buf} {w}"
+                else:
+                    chunks.append(sub_buf)
+                    is_first_chunk = False
+                    sub_buf = w
+            if sub_buf:
+                if is_first_chunk and len(sub_buf) >= first_min_chars:
+                    chunks.append(sub_buf)
+                    is_first_chunk = False
+                else:
+                    buf = sub_buf
+            continue
+
         if not buf:
             buf = part
         elif len(buf) + 1 + len(part) <= limit:
