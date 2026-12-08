@@ -541,9 +541,6 @@ st.markdown("### 🖥️ PLC 툴 화면 공유")
                 valid_files.append(f)
                 st.caption(f"📎 {f.name} ({file_mb:.1f}MB)")
         uploaded_file = valid_files
-```[cite: 3]
-
-붙여넣고 저장하신 뒤 화면 왼쪽 메뉴에 **「PLC 툴 화면 공유」**와 **「현장 미디어 첨부」**가 다시 보이는지 확인해 보세요[cite: 3].
 
 # ---------------------------------------------------------
 # [0] 구글 드라이브 연동 함수 (Service Account)
