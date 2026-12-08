@@ -124,6 +124,7 @@ with st.sidebar:
     </div>
     """
 
+    st.markdown("---")
     st.markdown("### 📞 문의 안내")
     st.markdown(
         """
