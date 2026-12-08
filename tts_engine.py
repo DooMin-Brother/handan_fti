@@ -4,6 +4,7 @@ import base64
 import asyncio
 import streamlit as st
 import streamlit.components.v1 as components
+from concurrent.futures import ThreadPoolExecutor
 
 try:
     import edge_tts
@@ -45,8 +46,8 @@ def normalize_for_tts(raw_text: str) -> str:
     return txt[:1200]
 
 
-def split_sentences_for_tts(clean_text: str, first_max_chars: int = 180, chunk_max_chars: int = 260) -> list[str]:
-    """문장 단위로 분할하되, 첫 재생 지연을 줄이기 위해 앞부분을 짧게 묶음"""
+def split_sentences_for_tts(clean_text: str, first_min_chars: int = 120, first_max_chars: int = 200, chunk_max_chars: int = 280) -> list[str]:
+    """첫 조각을 적당한 길이로 묶어 재생 중 공백을 줄이고, 이후 문장을 조각 분할"""
     if not clean_text:
         return []
 
@@ -69,7 +70,7 @@ def split_sentences_for_tts(clean_text: str, first_max_chars: int = 180, chunk_m
             is_first_chunk = False
             buf = part
 
-        if is_first_chunk and len(buf) >= 90:
+        if is_first_chunk and len(buf) >= first_min_chars:
             chunks.append(buf)
             is_first_chunk = False
             buf = ""
@@ -290,10 +291,18 @@ def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: 
     play_queued_mp3_chunks([first_mp3], fallback_text=clean_txt)
 
     if len(chunks) > 1:
-        all_mp3 = [first_mp3]
-        for c in chunks[1:]:
-            part_mp3 = synthesize_edge_mp3(c, voice=voice, rate=rate, volume=volume)
-            if part_mp3:
-                all_mp3.append(part_mp3)
-        if len(all_mp3) > 1:
-            play_queued_mp3_chunks(all_mp3, fallback_text=clean_txt)
+      rest_results: list[bytes | None] = [None] * (len(chunks) - 1)
+      with ThreadPoolExecutor(max_workers=min(3, len(chunks) - 1)) as executor:
+          futures = {
+              executor.submit(synthesize_edge_mp3, c, voice, rate, volume): idx
+              for idx, c in enumerate(chunks[1:])
+          }
+          for fut, idx in futures.items():
+              try:
+                  rest_results[idx] = fut.result()
+              except Exception:
+                  rest_results[idx] = None
+
+      all_mp3 = [first_mp3] + [b for b in rest_results if b]
+      if len(all_mp3) > 1:
+          play_queued_mp3_chunks(all_mp3, fallback_text=clean_txt)
