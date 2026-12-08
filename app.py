@@ -733,7 +733,34 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
                     matched.append(m["name"])
             return matched if matched else list(candidate_pdfs or [])
 
+        # 직전 대화 맥락(질문/답변 일부)을 프롬프트에 붙여 후속 이어받기 강화
+        prev_msgs = st.session_state.get("messages") or []
+        if len(prev_msgs) >= 2:
+            last_user = prev_msgs[-2].get("content", "")[:200]
+            last_asst = prev_msgs[-1].get("content", "")[:400]
+            parts.append({
+                "text": (
+                    "[직전 대화 참고 - 현재 질문이 이전 답변의 연장선이면 같은 주제와 기준을 이어서 답변하세요]\n"
+                    f"- 직전 질문: {last_user}\n"
+                    f"- 직전 답변 요약: {last_asst}"
+                )
+            })
+
         stage_pools = []
+        last_ref_pdfs = st.session_state.get("last_ref_pdfs") or []
+        is_followup = bool(
+            re.search(
+                r"(전부|개요|요약|더\s*알려|자세히|그\s*외|나머지|추가|왜\s*그래|이게|방금|그거|이어서|계속)",
+                prompt,
+            )
+        )
+
+        # 폴더 차수와 무관하게 직전 참조 매뉴얼을 최우선으로 확인
+        if is_followup and last_ref_pdfs:
+            matched_last = [p for p in last_ref_pdfs if p in pdf_id_map]
+            if matched_last:
+                stage_pools.append(("직전매뉴얼", matched_last))
+
         if selected_pdfs:
             stage_pools.append(("세부선택", list(selected_pdfs)))
         stage_pools.append(("선택폴더", list(candidate_pdfs or [])))
@@ -846,6 +873,15 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
                 header_tag += f"📚 **원문 PDF 발췌 참조:** {' / '.join(ref_info)}\n\n"
             else:
                 header_tag += "⚠️ **매뉴얼 내 일치 페이지 없음 (일반 지식 답변)**\n\n"
+
+            if ref_info:
+                last_names = []
+                for item in ref_info:
+                    fname = item.split(" (")[0].strip()
+                    if fname and fname not in last_names:
+                        last_names.append(fname)
+                if last_names:
+                    st.session_state["last_ref_pdfs"] = last_names
 
             header_tag += f"⏱️ `파일선택 {t_pick:.1f}초 | 발췌 {t_slice:.1f}초 | AI응답 {t_api:.1f}초 (합계 {t_total:.1f}초)`\n\n---\n\n"
             return header_tag + answer
