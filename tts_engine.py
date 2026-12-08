@@ -46,14 +46,23 @@ def normalize_for_tts(raw_text: str) -> str:
     return txt[:1200]
 
 
-def split_sentences_for_tts(clean_text: str, first_min_chars: int = 170, first_max_chars: int = 200, chunk_max_chars: int = 280) -> list[str]:
-    """첫 조각을 적당한 길이로 묶어 재생 중 공백을 줄이고, 이후 문장을 조각 분할"""
+def split_sentences_for_tts(
+    clean_text: str,
+    first_min_chars: int = 90,
+    first_max_chars: int = 160,
+    chunk_max_chars: int = 350,
+) -> list[str]:
+    """첫 조각은 빠르게 시작하고, 이후 조각은 크게 묶어 분할 횟수와 끊김을 줄임"""
     if not clean_text:
         return []
 
-    raw_parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_text) if s.strip()]
+    raw_parts = [
+        s.strip()
+        for s in re.split(r"(?<=[.!?])\s+|\n+", clean_text)
+        if s and s.strip()
+    ]
     if not raw_parts:
-        raw_parts = [clean_text]
+        raw_parts = [clean_text.strip()]
 
     chunks: list[str] = []
     buf = ""
@@ -79,7 +88,6 @@ def split_sentences_for_tts(clean_text: str, first_min_chars: int = 170, first_m
         chunks.append(buf)
 
     return chunks
-
 
 @st.cache_data(show_spinner=False, ttl=3600, max_entries=64)
 def synthesize_edge_mp3(text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%") -> bytes | None:
@@ -146,13 +154,17 @@ def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: 
     play_queued_mp3_chunks([first_mp3], fallback_text=clean_txt, append=False)
 
     if len(chunks) > 1:
+        extra_mp3_list: list[bytes] = []
         for idx, chunk in enumerate(chunks[1:], start=1):
             try:
                 mp3_bytes = synthesize_edge_mp3(chunk, voice=voice, rate=rate, volume=volume)
                 if mp3_bytes:
-                    play_queued_mp3_chunks([mp3_bytes], fallback_text="", append=True)
+                    extra_mp3_list.append(mp3_bytes)
             except Exception as e:
-                print(f"[TTS chunk {idx} append error]: {e}")
+                print(f"[TTS chunk {idx} synth error]: {e}")
+
+        if extra_mp3_list:
+            play_queued_mp3_chunks(extra_mp3_list, fallback_text="", append=True)
 
 def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", height: int = 0, append: bool = False):
     """append=False면 큐를 세팅해 재생 시작, append=True면 기존 큐 뒤에 새 조각을 그대로 덧붙임"""
