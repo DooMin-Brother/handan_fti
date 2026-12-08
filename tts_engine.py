@@ -161,16 +161,36 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
             }}
         }}, true);
 
-        if (!chunksB64 || chunksB64.length === 0) {{
-            if (!isAppend && fallbackText && 'speechSynthesis' in pWin) {{
+        function stopCurrentAudioOnly() {{
+            try {{
+                if (pWin._ftiCurrentAudio) {{
+                    pWin._ftiCurrentAudio.onended = null;
+                    pWin._ftiCurrentAudio.onerror = null;
+                    pWin._ftiCurrentAudio.pause();
+                    pWin._ftiCurrentAudio.src = '';
+                    pWin._ftiCurrentAudio = null;
+                }}
+            }} catch (e) {{}}
+        }}
+
+        function speakFallback(text) {{
+            if (!text || !('speechSynthesis' in pWin)) return;
+            try {{
                 pWin.speechSynthesis.cancel();
-                const parts = fallbackText.split(/(?<=[.!?])\\s+/).filter(Boolean);
+                const parts = text.split(/(?<=[.!?])\\s+/).filter(Boolean);
                 parts.forEach((s) => {{
                     const u = new pWin.SpeechSynthesisUtterance(s);
                     u.lang = 'ko-KR';
                     u.rate = 1.2;
                     pWin.speechSynthesis.speak(u);
                 }});
+            }} catch (e) {{}}
+        }}
+
+        if (!chunksB64 || chunksB64.length === 0) {{
+            if (!isAppend && fallbackText) {{
+                stopCurrentAudioOnly();
+                speakFallback(fallbackText);
             }}
             return;
         }}
@@ -183,35 +203,49 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         }}
 
         function playFrom(startIdx) {{
+            stopCurrentAudioOnly();
+
             if (!Array.isArray(pWin._ftiQueuedChunks) || startIdx >= pWin._ftiQueuedChunks.length) {{
                 pWin._ftiQueuePlaying = false;
                 pWin._ftiCurrentAudio = null;
                 pWin._ftiHasPausedSpeech = false;
                 return;
             }}
+
             pWin._ftiQueueIndex = startIdx;
             pWin._ftiResumeIndex = startIdx;
             pWin._ftiQueuePlaying = true;
             pWin._ftiHasPausedSpeech = false;
 
-            const currentIdx = pWin._ftiQueueIndex++;
+            const currentIdx = startIdx;
+            const nextIdx = startIdx + 1;
             const b64 = pWin._ftiQueuedChunks[currentIdx];
             const audio = new pWin.Audio("data:audio/mp3;base64," + b64);
             audio.preload = "auto";
             pWin._ftiCurrentAudio = audio;
 
             audio.onended = function() {{
-                pWin._ftiResumeIndex = pWin._ftiQueueIndex;
-                playFrom(pWin._ftiQueueIndex);
+                pWin._ftiQueueIndex = nextIdx;
+                pWin._ftiResumeIndex = nextIdx;
+                playFrom(nextIdx);
             }};
-            audio.onerror = function() {{
-                pWin._ftiResumeIndex = pWin._ftiQueueIndex;
-                playFrom(pWin._ftiQueueIndex);
+
+            audio.onerror = function(err) {{
+                console.warn("[TTS] audio error at chunk", currentIdx, err);
+                pWin._ftiQueueIndex = nextIdx;
+                pWin._ftiResumeIndex = nextIdx;
+                playFrom(nextIdx);
             }};
 
             const playPromise = audio.play();
             if (playPromise && typeof playPromise.catch === 'function') {{
-                playPromise.catch(() => {{}});
+                playPromise.catch((err) => {{
+                    console.warn("[TTS] play() rejected at chunk", currentIdx, err);
+                    if (currentIdx === 0 && fallbackText) {{
+                        pWin._ftiQueuePlaying = false;
+                        speakFallback(fallbackText);
+                    }}
+                }});
             }}
         }}
 
@@ -221,7 +255,7 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
             try {{
                 if (pWin._ftiCurrentAudio && !pWin._ftiCurrentAudio.paused) {{
                     pWin._ftiCurrentAudio.pause();
-                    pWin._ftiResumeIndex = Math.max(0, (pWin._ftiQueueIndex || 1) - 1);
+                    pWin._ftiResumeIndex = Math.max(0, pWin._ftiQueueIndex || 0);
                     pWin._ftiHasPausedSpeech = true;
                 }} else if (Array.isArray(pWin._ftiQueuedChunks) && pWin._ftiResumeIndex < pWin._ftiQueuedChunks.length) {{
                     pWin._ftiHasPausedSpeech = true;
@@ -249,12 +283,8 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         }};
 
         pWin._ftiClearSpeechQueue = function() {{
+            stopCurrentAudioOnly();
             try {{
-                if (pWin._ftiCurrentAudio) {{
-                    pWin._ftiCurrentAudio.pause();
-                    pWin._ftiCurrentAudio.src = '';
-                    pWin._ftiCurrentAudio = null;
-                }}
                 if (pWin.speechSynthesis) {{
                     pWin.speechSynthesis.cancel();
                 }}
