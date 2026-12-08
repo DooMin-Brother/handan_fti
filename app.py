@@ -110,8 +110,17 @@ with st.sidebar:
     st.markdown("### 🎙️ 현장 음성 제어")
 
     stt_html = """
-    <div style="padding:8px;color:#fff;background:#1e1e1e;border-radius:8px;">
-        음성 제어 영역
+    <div style="box-sizing: border-box; background-color: #1e1e1e; color: #d4d4d4; padding: 10px; border-radius: 8px; font-family: 'Malgun Gothic', monospace; border: 1px solid #333;">
+        <div id="status-banner" style="font-weight: bold; font-size: 13px; color: #ff6b6b; margin-bottom: 6px; line-height: 1.35;">
+            🔴 대기 중 (`키 1회: 시작 / 2회: 전송)
+        </div>
+        <div id="live-transcript" style="box-sizing: border-box; height: 76px; overflow-y: auto; background-color: #2d2d2d; padding: 8px; border-radius: 6px; color: #ffffff; font-size: 13px; font-weight: bold; line-height: 1.35; margin-bottom: 8px; word-break: break-word;">
+            대기 중...
+        </div>
+        <button id="voice-toggle-btn" type="button" onclick="toggleVoice()"
+            style="box-sizing: border-box; width: 100%; padding: 9px 10px; border: none; border-radius: 6px; font-size: 13px; font-weight: bold; cursor: pointer; background-color: #2b8a3e; color: #ffffff; touch-action: manipulation;">
+            🎙️ 음성 시작
+        </button>
     </div>
     """
 
