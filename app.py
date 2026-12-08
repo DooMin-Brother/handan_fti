@@ -521,8 +521,6 @@ with st.sidebar:
     safe_html(screen_share_html, height=130)
     st.markdown("---")
 
-    active_file = list(raw_prompt.files) if raw_prompt.files else []
-
 # ---------------------------------------------------------
 # [0] 구글 드라이브 연동 함수 (Service Account)
 # ---------------------------------------------------------
