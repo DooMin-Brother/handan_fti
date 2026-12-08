@@ -251,14 +251,14 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
     """
     components.html(html, height=height, scrolling=False)
 
-
 def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%"):
-    """새 답변 시작 시 이전 큐를 초기화하고 첫 조각 즉시 재생 뒤 나머지 조각을 이어 붙임"""
+    """새 답변 시작 시 큐를 초기화하고 첫 조각을 먼저 재생한 뒤, 나머지 조각은 기존 큐 뒤에 append만 함"""
     clean_txt = normalize_for_tts(answer_text)
     chunks = split_sentences_for_tts(clean_txt)
     if not chunks:
         return
 
+    # 1) 새 답변 시작 시에만 기존 재생/큐를 초기화
     reset_html = """
     <script>
     (function() {
@@ -287,28 +287,20 @@ def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: 
     """
     components.html(reset_html, height=0, scrolling=False)
 
+    # 2) 첫 조각 합성 및 즉시 재생 시작
     first_mp3 = synthesize_edge_mp3(chunks[0], voice=voice, rate=rate, volume=volume)
     if not first_mp3:
         play_queued_mp3_chunks([], fallback_text=clean_txt)
         return
 
-    play_queued_mp3_chunks([first_mp3], fallback_text=clean_txt)
+    play_queued_mp3_chunks([first_mp3], fallback_text=clean_txt, append=False)
 
+    # 3) 나머지 조각은 순차적으로 합성되는 대로 기존 큐 뒤에 append만 수행
     if len(chunks) > 1:
-        rest_results: list[bytes | None] = [None] * (len(chunks) - 1)
-        with ThreadPoolExecutor(max_workers=min(2, len(chunks) - 1)) as executor:
-            futures = {
-                executor.submit(synthesize_edge_mp3, c, voice, rate, volume): idx
-                for idx, c in enumerate(chunks[1:])
-            }
-            for fut, idx in futures.items():
-                try:
-                    b = fut.result(timeout=20)
-                    rest_results[idx] = b if b else None
-                except Exception as e:
-                    print(f"[TTS chunk {idx + 1} error]: {e}")
-                    rest_results[idx] = None
-
-        all_mp3 = [first_mp3] + [b for b in rest_results if b]
-        if len(all_mp3) > 1:
-            play_queued_mp3_chunks(all_mp3, fallback_text=clean_txt)
+        for idx, chunk in enumerate(chunks[1:], start=1):
+            try:
+                mp3_bytes = synthesize_edge_mp3(chunk, voice=voice, rate=rate, volume=volume)
+                if mp3_bytes:
+                    append_queued_mp3_chunks([mp3_bytes], fallback_text=clean_txt)
+            except Exception as e:
+                print(f"[TTS chunk {idx} append error]: {e}")
