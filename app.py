@@ -386,7 +386,7 @@ with st.sidebar:
         """
     )
 
-st.markdown("### 🖥️ PLC 툴 화면 공유")
+    st.markdown("### 🖥️ PLC 툴 화면 공유")
     screen_share_html = """
     <div style="display:flex; flex-direction:column; gap:8px; font-family:sans-serif;">
         <button id="btnShare" style="padding:8px; background:#2563eb; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold;">
