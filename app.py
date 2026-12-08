@@ -86,6 +86,25 @@ st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
 # Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
 api_key = st.secrets.get("GEMINI_API_KEY", "")
 with st.sidebar:
+    st.markdown(
+        """
+        <script>
+        (function() {
+            const pWin = window.parent || window;
+            if (!pWin._ftiHistoryGuarded) {
+                pWin._ftiHistoryGuarded = true;
+                try {
+                    pWin.history.pushState({ ftiGuard: true }, "", pWin.location.href);
+                    pWin.addEventListener("popstate", function() {
+                        pWin.history.pushState({ ftiGuard: true }, "", pWin.location.href);
+                    });
+                } catch (e) {}
+            }
+        })();
+        </script>
+        """,
+        unsafe_allow_html=True,
+    )
     st.markdown("### 📞 문의 안내")
     st.markdown(
         """
@@ -1593,22 +1612,36 @@ if raw_prompt:
         )
 
         st.markdown(
-            """
-            <style>
-            .fti-top-head {
-                background-color: #f8fafc;
-                padding: 10px 14px;
-                border: 1px solid #e2e8f0;
-                border-left: 4px solid #2563eb;
-                border-radius: 6px;
-                margin-bottom: 12px;
-                font-size: 0.92rem;
-                line-height: 1.55;
-            }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
+    """
+    <style>
+    [data-testid="stSidebarCollapseButton"] {
+        position: fixed !important;
+        top: 10px !important;
+        left: 10px !important;
+        z-index: 999999 !important;
+        background: rgba(255, 255, 255, 0.94) !important;
+        border-radius: 999px !important;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15) !important;
+    }
+
+    [data-testid="stSidebarContent"] {
+        padding-top: 48px !important;
+    }
+
+    .fti-top-head {
+        background-color: #f8fafc;
+        padding: 10px 14px;
+        border: 1px solid #e2e8f0;
+        border-left: 4px solid #2563eb;
+        border-radius: 6px;
+        margin-bottom: 12px;
+        font-size: 0.92rem;
+        line-height: 1.55;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
         if header_meta:
             st.markdown(
