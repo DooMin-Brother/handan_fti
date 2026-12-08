@@ -1615,8 +1615,3 @@ if raw_prompt:
             if st.session_state.get("last_spoken_signature") != voice_signature:
                 st.session_state["last_spoken_signature"] = voice_signature
                 speak_answer_fast(answer_text)
-```[cite: 3]
-
-### 붙여넣은 뒤 확인
-* 파일 맨 아래에 `# [3] 이전 대화 기록 화면 출력`부터 `speak_answer_fast(answer_text)`까지 들어갔는지 확인하세요[cite: 3].
-* 저장하신 뒤 화면 아래에 **질문 입력창**이 다시 나타나는지 확인해 보세요!
