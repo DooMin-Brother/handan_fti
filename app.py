@@ -521,24 +521,7 @@ with st.sidebar:
     safe_html(screen_share_html, height=130)
     st.markdown("---")
 
-    st.markdown("### 📎 현장 미디어 첨부")
-    uploaded_file = st.file_uploader(
-        "사진·동영상·소리·PLC 프로그램(PDF/CSV/ST/TXT) 파일을 올린 뒤 질문하세요.",
-        type=["png", "jpg", "jpeg", "webp", "mp4", "mov", "webm", "mp3", "wav", "m4a", "pdf", "csv", "txt", "xml", "st"],
-        accept_multiple_files=True,
-        help="화면 캡처는 Win+Shift+S 후 드래그하거나, GX Works CSV/PDF 파일을 올려주세요. (여러 장 누적 첨부 가능, 최대 20MB 권장)"
-    )
-
-    if uploaded_file:
-        valid_files = []
-        for f in uploaded_file:
-            file_mb = f.size / (1024 * 1024)
-            if file_mb > 20:
-                st.error(f"'{f.name}' 크기({file_mb:.1f}MB)가 20MB를 초과해 제외되었습니다.")
-            else:
-                valid_files.append(f)
-                st.caption(f"📎 {f.name} ({file_mb:.1f}MB)")
-        uploaded_file = valid_files
+    active_file = list(raw_prompt.files) if raw_prompt.files else []
 
 # ---------------------------------------------------------
 # [0] 구글 드라이브 연동 함수 (Service Account)
