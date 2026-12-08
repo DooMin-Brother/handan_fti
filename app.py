@@ -105,6 +105,16 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
+
+    st.markdown("---")
+    st.markdown("### 🎙️ 현장 음성 제어")
+
+    stt_html = """
+    <div style="padding:8px;color:#fff;background:#1e1e1e;border-radius:8px;">
+        음성 제어 영역
+    </div>
+    """
+
     st.markdown("### 📞 문의 안내")
     st.markdown(
         """
@@ -113,9 +123,6 @@ with st.sidebar:
 - **홈페이지:** `www.handancity.co.kr`
         """
     )
-
-# 로컬 폴백 폴더 (Secrets가 없는 로컬 테스트용)
-MANUALS_DIR = "Manuals" if os.path.exists("Manuals") else "manuals"
 
 # ---------------------------------------------------------
 # [0] 구글 드라이브 연동 함수 (Service Account)
@@ -912,14 +919,7 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
     except Exception as e:
         return f"❌ 통신 중 오류가 발생했습니다: {str(e)}"
 
-# ---------------------------------------------------------
-# [2] 백쿼트(`) 키 + 모바일 터치 핸즈프리 음성 제어
-# ---------------------------------------------------------
-with st.sidebar:
-    st.markdown("---")
-    st.markdown("### 🎙️ 현장 음성 제어")
 
-    stt_html = """
     <div style="box-sizing: border-box; background-color: #1e1e1e; color: #d4d4d4; padding: 10px; border-radius: 8px; font-family: 'Malgun Gothic', monospace; border: 1px solid #333;">
         <div id="status-banner" style="font-weight: bold; font-size: 13px; color: #ff6b6b; margin-bottom: 6px; line-height: 1.35;">
             🔴 대기 중 (`키 1회: 시작 / 2회: 전송)
