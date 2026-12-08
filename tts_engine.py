@@ -46,7 +46,7 @@ def normalize_for_tts(raw_text: str) -> str:
     return txt[:1200]
 
 
-def split_sentences_for_tts(clean_text: str, first_min_chars: int = 120, first_max_chars: int = 200, chunk_max_chars: int = 280) -> list[str]:
+def split_sentences_for_tts(clean_text: str, first_min_chars: int = 170, first_max_chars: int = 200, chunk_max_chars: int = 280) -> list[str]:
     """첫 조각을 적당한 길이로 묶어 재생 중 공백을 줄이고, 이후 문장을 조각 분할"""
     if not clean_text:
         return []
