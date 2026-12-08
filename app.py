@@ -127,7 +127,14 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
-
+    st.markdown("### 📞 문의 안내")
+    st.markdown(
+        """
+- **전화:** `031-478-4970`
+- **이메일:** `handancity@handancity.co.kr`
+- **홈페이지:** `www.handancity.co.kr`
+        """
+    )
     st.markdown("---")
     st.markdown("### 🎙️ 현장 음성 제어")
 
@@ -376,15 +383,6 @@ with st.sidebar:
     </script>
     """
     safe_html(stt_html, height=225)
-
-    st.markdown("### 📞 문의 안내")
-    st.markdown(
-        """
-- **전화:** `031-478-4970`
-- **이메일:** `handancity@handancity.co.kr`
-- **홈페이지:** `www.handancity.co.kr`
-        """
-    )
 
     st.markdown("### 🖥️ PLC 툴 화면 공유")
     screen_share_html = """
