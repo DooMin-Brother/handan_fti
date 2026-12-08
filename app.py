@@ -77,6 +77,28 @@ section[data-testid="stSidebar"] h3 {
     margin-bottom: 0.25rem !important;
     padding-top: 0 !important;
 }
+[data-testid="stSidebarCollapseButton"] {
+    position: fixed !important;
+    top: 10px !important;
+    left: 10px !important;
+    z-index: 999999 !important;
+    background: rgba(255, 255, 255, 0.94) !important;
+    border-radius: 999px !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15) !important;
+}
+[data-testid="stSidebarContent"] {
+    padding-top: 48px !important;
+}
+.fti-top-head {
+    background-color: #f8fafc;
+    padding: 10px 14px;
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid #2563eb;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    font-size: 0.92rem;
+    line-height: 1.55;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -122,9 +144,239 @@ with st.sidebar:
             🎙️ 음성 시작
         </button>
     </div>
-    """
 
-    st.markdown("---")
+    <script>
+    const statusBanner = document.getElementById('status-banner');
+    const liveTranscript = document.getElementById('live-transcript');
+    const voiceBtn = document.getElementById('voice-toggle-btn');
+    const parentDoc = window.parent.document;
+
+    let recognizing = false;
+    let recognition = null;
+    let accumulatedText = '';
+    let isVoiceActive = false;
+
+    function updateVoiceButtonUI(active) {
+        if (!voiceBtn) return;
+        if (active) {
+            voiceBtn.innerText = '⏹️ 음성 중지·전송';
+            voiceBtn.style.backgroundColor = '#c92a2a';
+        } else {
+            voiceBtn.innerText = '🎙️ 음성 시작';
+            voiceBtn.style.backgroundColor = '#2b8a3e';
+        }
+    }
+
+    function playBeep(type) {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            const ctx = new AudioCtx();
+            const now = ctx.currentTime;
+
+            if (type === 'start') {
+                const osc1 = ctx.createOscillator();
+                const gain1 = ctx.createGain();
+                osc1.type = 'sine';
+                osc1.frequency.setValueAtTime(880, now);
+                osc1.frequency.setValueAtTime(1320, now + 0.08);
+                gain1.gain.setValueAtTime(0.2, now);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                osc1.connect(gain1);
+                gain1.connect(ctx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.22);
+            } else {
+                const osc2 = ctx.createOscillator();
+                const gain2 = ctx.createGain();
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(420, now);
+                osc2.frequency.setValueAtTime(300, now + 0.08);
+                gain2.gain.setValueAtTime(0.2, now);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+                osc2.connect(gain2);
+                gain2.connect(ctx.destination);
+                osc2.start(now);
+                osc2.stop(now + 0.20);
+            }
+        } catch (e) {}
+    }
+
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        recognition = new SpeechRecognition();
+        recognition.lang = 'ko-KR';
+        recognition.interimResults = true;
+        recognition.continuous = true;
+
+        recognition.onstart = function() {
+            recognizing = true;
+            isVoiceActive = true;
+            accumulatedText = '';
+            const win = window.parent || window;
+            win.document.querySelectorAll('audio').forEach((el) => {
+                try { el.pause(); el.currentTime = 0; } catch (e) {}
+            });
+            liveTranscript.innerText = '말씀해 주세요...';
+            statusBanner.style.color = '#51cf66';
+            statusBanner.innerText = "🟢 음성모드 시작됨 (`키 또는 버튼으로 전송)";
+            updateVoiceButtonUI(true);
+        };
+
+        recognition.onresult = function(event) {
+            let interimTranscript = '';
+            let finalTranscript = '';
+            for (let i = 0; i < event.results.length; ++i) {
+                if (event.results[i].isFinal) {
+                    finalTranscript += event.results[i][0].transcript + ' ';
+                } else {
+                    interimTranscript += event.results[i][0].transcript;
+                }
+            }
+            accumulatedText = (finalTranscript + interimTranscript).trim();
+            liveTranscript.innerText = accumulatedText || '말씀해 주세요...';
+        };
+
+        recognition.onerror = function(event) {
+            console.error("Speech recognition error", event.error);
+            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                statusBanner.style.color = '#ffa94d';
+                statusBanner.innerText = "⚠️ 마이크 권한이 필요합니다. (폰 키보드 마이크 또는 + 첨부 가능)";
+            }
+        };
+
+        recognition.onend = function() {
+            const shouldSubmit = !!window._pendingVoiceSubmit;
+            window._pendingVoiceSubmit = false;
+            recognizing = false;
+            isVoiceActive = false;
+            updateVoiceButtonUI(false);
+            statusBanner.style.color = '#ff6b6b';
+            statusBanner.innerText = "🔴 대기 중 (`키 1회: 시작 / 2회: 전송)";
+
+            if (shouldSubmit) {
+                const finalQuery = (accumulatedText || liveTranscript.innerText || "").trim();
+                accumulatedText = '';
+                const isEmptyQuery = !finalQuery || finalQuery === '대기 중...' || finalQuery === '말씀해 주세요...';
+
+                if (isEmptyQuery) {
+                    liveTranscript.innerText = "대기 중... (이전 대답 이어듣기)";
+                    const pWin = window.parent || window;
+                    if (typeof pWin._ftiResumeSpeechIfPaused === 'function') {
+                        pWin._ftiResumeSpeechIfPaused();
+                    }
+                    return;
+                }
+
+                liveTranscript.innerText = "전송 중: " + finalQuery;
+                submitToStreamlitChat(finalQuery);
+            }
+        };
+    } else {
+        statusBanner.innerText = "⚠️ Chrome 또는 Edge 브라우저를 권장합니다.";
+    }
+
+    function submitToStreamlitChat(text) {
+        if (!text || text === '대기 중...' || text === '말씀해 주세요...') return;
+
+        const chatInput = parentDoc.querySelector('textarea[data-testid="stChatInputTextArea"]');
+        if (chatInput) {
+            chatInput.focus();
+            const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, "value").set;
+            nativeInputValueSetter.call(chatInput, "[VOICE] " + text);
+            chatInput.dispatchEvent(new window.parent.Event('input', { bubbles: true }));
+
+            setTimeout(() => {
+                const submitBtn = parentDoc.querySelector('button[data-testid="stChatInputSubmitButton"]');
+                if (submitBtn && !submitBtn.disabled) {
+                    submitBtn.click();
+                } else {
+                    chatInput.dispatchEvent(new window.parent.KeyboardEvent('keydown', {
+                        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true
+                    }));
+                }
+            }, 250);
+        }
+    }
+
+    function toggleVoice() {
+        if (!isVoiceActive) {
+            isVoiceActive = true;
+            updateVoiceButtonUI(true);
+            playBeep('start');
+            const pWin = window.parent || window;
+            if (typeof pWin._ftiPauseSpeechForVoice === 'function') {
+                pWin._ftiPauseSpeechForVoice();
+            } else {
+                if ('speechSynthesis' in pWin) {
+                    pWin.speechSynthesis.cancel();
+                }
+                pWin.document.querySelectorAll('audio').forEach((el) => {
+                    try { el.pause(); } catch (e) {}
+                });
+            }
+            if (recognition) {
+                try { recognition.start(); } catch(e) {}
+            }
+        } else {
+            isVoiceActive = false;
+            updateVoiceButtonUI(false);
+            playBeep('end');
+            window._pendingVoiceSubmit = true;
+            if (recognition) {
+                try { recognition.stop(); } catch(e) {}
+            }
+        }
+    }
+
+    function handleBackquote(event) {
+        const isBackquote = (event.code === 'Backquote') || (event.key === '`') || (event.keyCode === 192);
+        if (!isBackquote) return;
+
+        const activeTag = (parentDoc.activeElement && parentDoc.activeElement.tagName) ? parentDoc.activeElement.tagName.toLowerCase() : '';
+        const isChatInput = !!(parentDoc.activeElement && parentDoc.activeElement.closest && parentDoc.activeElement.closest('[data-testid="stChatInput"]'));
+
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') {
+            event.stopImmediatePropagation();
+        }
+        if (event.repeat) return;
+
+        if (isChatInput && (activeTag === 'textarea' || activeTag === 'input')) {
+            const el = parentDoc.activeElement;
+            setTimeout(() => {
+                if (el && el.value && el.value.endsWith('`')) {
+                    const nativeSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, "value")?.set;
+                    const cleaned = el.value.slice(0, -1);
+                    if (nativeSetter) {
+                        nativeSetter.call(el, cleaned);
+                    } else {
+                        el.value = cleaned;
+                    }
+                    el.dispatchEvent(new window.parent.Event('input', { bubbles: true }));
+                }
+            }, 0);
+        }
+
+        toggleVoice();
+    }
+
+    if (window.parent._ftiBackquoteHandler) {
+        parentDoc.removeEventListener('keydown', window.parent._ftiBackquoteHandler, true);
+    }
+    if (window._ftiLocalBackquoteHandler) {
+        document.removeEventListener('keydown', window._ftiLocalBackquoteHandler, true);
+    }
+    window.parent._ftiBackquoteHandler = handleBackquote;
+    window._ftiLocalBackquoteHandler = handleBackquote;
+
+    document.addEventListener('keydown', handleBackquote, true);
+    parentDoc.addEventListener('keydown', handleBackquote, true);
+
+    </script>
+    """
+    safe_html(stt_html, height=225)
+
     st.markdown("### 📞 문의 안내")
     st.markdown(
         """
@@ -929,253 +1181,6 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
     except Exception as e:
         return f"❌ 통신 중 오류가 발생했습니다: {str(e)}"
 
-
-    <div style="box-sizing: border-box; background-color: #1e1e1e; color: #d4d4d4; padding: 10px; border-radius: 8px; font-family: 'Malgun Gothic', monospace; border: 1px solid #333;">
-        <div id="status-banner" style="font-weight: bold; font-size: 13px; color: #ff6b6b; margin-bottom: 6px; line-height: 1.35;">
-            🔴 대기 중 (`키 1회: 시작 / 2회: 전송)
-        </div>
-        <div id="live-transcript" style="box-sizing: border-box; height: 76px; overflow-y: auto; background-color: #2d2d2d; padding: 8px; border-radius: 6px; color: #ffffff; font-size: 13px; font-weight: bold; line-height: 1.35; margin-bottom: 8px; word-break: break-word;">
-            대기 중...
-        </div>
-        <button id="voice-toggle-btn" type="button" onclick="toggleVoice()"
-            style="box-sizing: border-box; width: 100%; padding: 9px 10px; border: none; border-radius: 6px; font-size: 13px; font-weight: bold; cursor: pointer; background-color: #2b8a3e; color: #ffffff; touch-action: manipulation;">
-            🎙️ 음성 시작
-        </button>
-    </div>
-
-    <script>
-    const statusBanner = document.getElementById('status-banner');
-    const liveTranscript = document.getElementById('live-transcript');
-    const voiceBtn = document.getElementById('voice-toggle-btn');
-    const parentDoc = window.parent.document;
-
-    let recognizing = false;
-    let recognition = null;
-    let accumulatedText = '';
-    let isVoiceActive = false;
-
-    function updateVoiceButtonUI(active) {
-        if (!voiceBtn) return;
-        if (active) {
-            voiceBtn.innerText = '⏹️ 음성 중지·전송';
-            voiceBtn.style.backgroundColor = '#c92a2a';
-        } else {
-            voiceBtn.innerText = '🎙️ 음성 시작';
-            voiceBtn.style.backgroundColor = '#2b8a3e';
-        }
-    }
-
-    function playBeep(type) {
-        try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            const ctx = new AudioCtx();
-            const now = ctx.currentTime;
-
-            if (type === 'start') {
-                const osc1 = ctx.createOscillator();
-                const gain1 = ctx.createGain();
-                osc1.type = 'sine';
-                osc1.frequency.setValueAtTime(880, now);
-                osc1.frequency.setValueAtTime(1320, now + 0.08);
-                gain1.gain.setValueAtTime(0.2, now);
-                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-                osc1.connect(gain1);
-                gain1.connect(ctx.destination);
-                osc1.start(now);
-                osc1.stop(now + 0.22);
-            } else {
-                const osc2 = ctx.createOscillator();
-                const gain2 = ctx.createGain();
-                osc2.type = 'sine';
-                osc2.frequency.setValueAtTime(420, now);
-                osc2.frequency.setValueAtTime(300, now + 0.08);
-                gain2.gain.setValueAtTime(0.2, now);
-                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
-                osc2.connect(gain2);
-                gain2.connect(ctx.destination);
-                osc2.start(now);
-                osc2.stop(now + 0.20);
-            }
-        } catch (e) {}
-    }
-
-    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
-        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-        recognition = new SpeechRecognition();
-        recognition.lang = 'ko-KR';
-        recognition.interimResults = true;
-        recognition.continuous = true;
-
-        recognition.onstart = function() {
-            recognizing = true;
-            isVoiceActive = true;
-            accumulatedText = '';
-            const win = window.parent || window;
-            win.document.querySelectorAll('audio').forEach((el) => {
-                try { el.pause(); el.currentTime = 0; } catch (e) {}
-            });
-            liveTranscript.innerText = '말씀해 주세요...';
-            statusBanner.style.color = '#51cf66';
-            statusBanner.innerText = "🟢 음성모드 시작됨 (`키 또는 버튼으로 전송)";
-            updateVoiceButtonUI(true);
-        };
-
-        recognition.onresult = function(event) {
-            let interimTranscript = '';
-            let finalTranscript = '';
-            for (let i = 0; i < event.results.length; ++i) {
-                if (event.results[i].isFinal) {
-                    finalTranscript += event.results[i][0].transcript + ' ';
-                } else {
-                    interimTranscript += event.results[i][0].transcript;
-                }
-            }
-            accumulatedText = (finalTranscript + interimTranscript).trim();
-            liveTranscript.innerText = accumulatedText || '말씀해 주세요...';
-        };
-
-        recognition.onerror = function(event) {
-            console.error("Speech recognition error", event.error);
-            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-                statusBanner.style.color = '#ffa94d';
-                statusBanner.innerText = "⚠️ 마이크 권한이 필요합니다. (폰 키보드 마이크 또는 + 첨부 가능)";
-            }
-        };
-
-        recognition.onend = function() {
-            const shouldSubmit = !!window._pendingVoiceSubmit;
-            window._pendingVoiceSubmit = false;
-            recognizing = false;
-            isVoiceActive = false;
-            updateVoiceButtonUI(false);
-            statusBanner.style.color = '#ff6b6b';
-            statusBanner.innerText = "🔴 대기 중 (`키 1회: 시작 / 2회: 전송)";
-
-            if (shouldSubmit) {
-                const finalQuery = (accumulatedText || liveTranscript.innerText || "").trim();
-                accumulatedText = '';
-                const isEmptyQuery = !finalQuery || finalQuery === '대기 중...' || finalQuery === '말씀해 주세요...';
-
-                if (isEmptyQuery) {
-                    liveTranscript.innerText = "대기 중... (이전 대답 이어듣기)";
-                    const pWin = window.parent || window;
-                    if (typeof pWin._ftiResumeSpeechIfPaused === 'function') {
-                        pWin._ftiResumeSpeechIfPaused();
-                    }
-                    return;
-                }
-
-                liveTranscript.innerText = "전송 중: " + finalQuery;
-                submitToStreamlitChat(finalQuery);
-            }
-        };
-    } else {
-        statusBanner.innerText = "⚠️ Chrome 또는 Edge 브라우저를 권장합니다.";
-    }
-
-    function submitToStreamlitChat(text) {
-        if (!text || text === '대기 중...' || text === '말씀해 주세요...') return;
-
-        const chatInput = parentDoc.querySelector('textarea[data-testid="stChatInputTextArea"]');
-        if (chatInput) {
-            chatInput.focus();
-            const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, "value").set;
-            nativeInputValueSetter.call(chatInput, "[VOICE] " + text);
-            chatInput.dispatchEvent(new window.parent.Event('input', { bubbles: true }));
-
-            setTimeout(() => {
-                const submitBtn = parentDoc.querySelector('button[data-testid="stChatInputSubmitButton"]');
-                if (submitBtn && !submitBtn.disabled) {
-                    submitBtn.click();
-                } else {
-                    chatInput.dispatchEvent(new window.parent.KeyboardEvent('keydown', {
-                        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true
-                    }));
-                }
-            }, 250);
-        }
-    }
-
-    function toggleVoice() {
-        if (!isVoiceActive) {
-            isVoiceActive = true;
-            updateVoiceButtonUI(true);
-            playBeep('start');
-            const pWin = window.parent || window;
-            if (typeof pWin._ftiPauseSpeechForVoice === 'function') {
-                pWin._ftiPauseSpeechForVoice();
-            } else {
-                if ('speechSynthesis' in pWin) {
-                    pWin.speechSynthesis.cancel();
-                }
-                pWin.document.querySelectorAll('audio').forEach((el) => {
-                    try { el.pause(); } catch (e) {}
-                });
-            }
-            if (recognition) {
-                try { recognition.start(); } catch(e) {}
-            }
-        } else {
-            isVoiceActive = false;
-            updateVoiceButtonUI(false);
-            playBeep('end');
-            window._pendingVoiceSubmit = true;
-            if (recognition) {
-                try { recognition.stop(); } catch(e) {}
-            }
-        }
-    }
-
-    function handleBackquote(event) {
-        const isBackquote = (event.code === 'Backquote') || (event.key === '`') || (event.keyCode === 192);
-        if (!isBackquote) return;
-
-        // 채팅 입력창에 백쿼트 문자가 찍히는 것 방지
-        const activeTag = (parentDoc.activeElement && parentDoc.activeElement.tagName) ? parentDoc.activeElement.tagName.toLowerCase() : '';
-        const isChatInput = !!(parentDoc.activeElement && parentDoc.activeElement.closest && parentDoc.activeElement.closest('[data-testid="stChatInput"]'));
-
-        event.preventDefault();
-        event.stopPropagation();
-        if (typeof event.stopImmediatePropagation === 'function') {
-            event.stopImmediatePropagation();
-        }
-        if (event.repeat) return;
-
-        // 혹시 입력창에 `` ` ``가 들어갔다면 즉시 제거
-        if (isChatInput && (activeTag === 'textarea' || activeTag === 'input')) {
-            const el = parentDoc.activeElement;
-            setTimeout(() => {
-                if (el && el.value && el.value.endsWith('`')) {
-                    const nativeSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, "value")?.set;
-                    const cleaned = el.value.slice(0, -1);
-                    if (nativeSetter) {
-                        nativeSetter.call(el, cleaned);
-                    } else {
-                        el.value = cleaned;
-                    }
-                    el.dispatchEvent(new window.parent.Event('input', { bubbles: true }));
-                }
-            }, 0);
-        }
-
-        toggleVoice();
-    }
-
-    if (window.parent._ftiBackquoteHandler) {
-        parentDoc.removeEventListener('keydown', window.parent._ftiBackquoteHandler, true);
-    }
-    if (window._ftiLocalBackquoteHandler) {
-        document.removeEventListener('keydown', window._ftiLocalBackquoteHandler, true);
-    }
-    window.parent._ftiBackquoteHandler = handleBackquote;
-    window._ftiLocalBackquoteHandler = handleBackquote;
-
-    document.addEventListener('keydown', handleBackquote, true);
-    parentDoc.addEventListener('keydown', handleBackquote, true);
-
-    </script>
-    """
-    safe_html(stt_html, height=225)
 # ---------------------------------------------------------
 # [3] 이전 대화 기록 화면 출력
 # ---------------------------------------------------------
@@ -1621,38 +1626,6 @@ if raw_prompt:
             x.strip().replace("`", "") for x in footer_lines if x.strip()
         )
 
-        st.markdown(
-    """
-    <style>
-    [data-testid="stSidebarCollapseButton"] {
-        position: fixed !important;
-        top: 10px !important;
-        left: 10px !important;
-        z-index: 999999 !important;
-        background: rgba(255, 255, 255, 0.94) !important;
-        border-radius: 999px !important;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15) !important;
-    }
-
-    [data-testid="stSidebarContent"] {
-        padding-top: 48px !important;
-    }
-
-    .fti-top-head {
-        background-color: #f8fafc;
-        padding: 10px 14px;
-        border: 1px solid #e2e8f0;
-        border-left: 4px solid #2563eb;
-        border-radius: 6px;
-        margin-bottom: 12px;
-        font-size: 0.92rem;
-        line-height: 1.55;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
         if header_meta:
             st.markdown(
                 f'<div class="fti-top-head">📌 {header_meta}</div>',
@@ -1670,3 +1643,4 @@ if raw_prompt:
             if st.session_state.get("last_spoken_signature") != voice_signature:
                 st.session_state["last_spoken_signature"] = voice_signature
                 speak_answer_fast(answer_text)
+```[cite: 3]
