@@ -1166,4 +1166,4 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
             if ref_info:
                 last_names = []
                 for item in ref_info:
-                    fname = item.split(" (")[0].
+                    fname = item.split(" (")[0].strip()
