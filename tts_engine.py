@@ -236,10 +236,14 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         }};
 
         if (chunksB64.length > pWin._ftiQueuedChunks.length) {{
-            const newParts = chunksB64.slice(pWin._ftiQueuedChunks.length);
+            const prevLen = pWin._ftiQueuedChunks.length;
+            const newParts = chunksB64.slice(prevLen);
             pWin._ftiQueuedChunks = pWin._ftiQueuedChunks.concat(newParts);
             if (!pWin._ftiQueuePlaying && !pWin._ftiHasPausedSpeech) {{
-                playFrom(pWin._ftiQueueIndex || 0);
+                const safeStart = (typeof pWin._ftiQueueIndex === 'number' && pWin._ftiQueueIndex < pWin._ftiQueuedChunks.length)
+                    ? pWin._ftiQueueIndex
+                    : prevLen;
+                playFrom(safeStart);
             }}
         }}
     }})();
@@ -291,18 +295,20 @@ def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: 
     play_queued_mp3_chunks([first_mp3], fallback_text=clean_txt)
 
     if len(chunks) > 1:
-      rest_results: list[bytes | None] = [None] * (len(chunks) - 1)
-      with ThreadPoolExecutor(max_workers=min(3, len(chunks) - 1)) as executor:
-          futures = {
-              executor.submit(synthesize_edge_mp3, c, voice, rate, volume): idx
-              for idx, c in enumerate(chunks[1:])
-          }
-          for fut, idx in futures.items():
-              try:
-                  rest_results[idx] = fut.result()
-              except Exception:
-                  rest_results[idx] = None
+        rest_results: list[bytes | None] = [None] * (len(chunks) - 1)
+        with ThreadPoolExecutor(max_workers=min(2, len(chunks) - 1)) as executor:
+            futures = {
+                executor.submit(synthesize_edge_mp3, c, voice, rate, volume): idx
+                for idx, c in enumerate(chunks[1:])
+            }
+            for fut, idx in futures.items():
+                try:
+                    b = fut.result(timeout=20)
+                    rest_results[idx] = b if b else None
+                except Exception as e:
+                    print(f"[TTS chunk {idx + 1} error]: {e}")
+                    rest_results[idx] = None
 
-      all_mp3 = [first_mp3] + [b for b in rest_results if b]
-      if len(all_mp3) > 1:
-          play_queued_mp3_chunks(all_mp3, fallback_text=clean_txt)
+        all_mp3 = [first_mp3] + [b for b in rest_results if b]
+        if len(all_mp3) > 1:
+            play_queued_mp3_chunks(all_mp3, fallback_text=clean_txt)
