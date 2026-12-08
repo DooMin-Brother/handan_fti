@@ -105,10 +105,11 @@ def synthesize_edge_mp3(text: str, voice: str = "ko-KR-SunHiNeural", rate: str =
         return None
 
 
-def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", height: int = 0):
-    """이미 재생 중인 조각은 유지하고, 새로 추가된 뒤쪽 MP3 조각만 이어서 큐 재생"""
+def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", height: int = 0, append: bool = False):
+    """append=False면 큐를 세팅해 재생 시작, append=True면 기존 큐 뒤에 새 조각을 그대로 덧붙임"""
     b64_list = [base64.b64encode(b).decode("utf-8") for b in mp3_list if b]
     fallback_json = json.dumps(fallback_text or "")
+    append_js = "true" if append else "false"
 
     html = f"""
     <script>
@@ -116,6 +117,7 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         const pWin = window.parent || window;
         const chunksB64 = {json.dumps(b64_list)};
         const fallbackText = {fallback_json};
+        const isAppend = {append_js};
 
         document.addEventListener('keydown', function(e) {{
             if ((e.code === 'Backquote' || e.key === '`' || e.keyCode === 192) && window.parent && typeof window.parent._ftiBackquoteHandler === 'function') {{
@@ -130,7 +132,7 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         }}, true);
 
         if (!chunksB64 || chunksB64.length === 0) {{
-            if (fallbackText && 'speechSynthesis' in pWin) {{
+            if (!isAppend && fallbackText && 'speechSynthesis' in pWin) {{
                 pWin.speechSynthesis.cancel();
                 const parts = fallbackText.split(/(?<=[.!?])\\s+/).filter(Boolean);
                 parts.forEach((s) => {{
@@ -189,7 +191,6 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
             try {{
                 if (pWin._ftiCurrentAudio && !pWin._ftiCurrentAudio.paused) {{
                     pWin._ftiCurrentAudio.pause();
-                    // 현재 재생 중이던 조각 인덱스부터 다시 이어 들을 수 있도록 보존
                     pWin._ftiResumeIndex = Math.max(0, (pWin._ftiQueueIndex || 1) - 1);
                     pWin._ftiHasPausedSpeech = true;
                 }} else if (Array.isArray(pWin._ftiQueuedChunks) && pWin._ftiResumeIndex < pWin._ftiQueuedChunks.length) {{
@@ -235,72 +236,21 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
             pWin._ftiHasPausedSpeech = false;
         }};
 
-        if (chunksB64.length > pWin._ftiQueuedChunks.length) {{
-            const prevLen = pWin._ftiQueuedChunks.length;
-            const newParts = chunksB64.slice(prevLen);
-            pWin._ftiQueuedChunks = pWin._ftiQueuedChunks.concat(newParts);
+        if (isAppend) {{
+            pWin._ftiQueuedChunks = pWin._ftiQueuedChunks.concat(chunksB64);
             if (!pWin._ftiQueuePlaying && !pWin._ftiHasPausedSpeech) {{
                 const safeStart = (typeof pWin._ftiQueueIndex === 'number' && pWin._ftiQueueIndex < pWin._ftiQueuedChunks.length)
                     ? pWin._ftiQueueIndex
-                    : prevLen;
+                    : 0;
                 playFrom(safeStart);
             }}
+        }} else {{
+            pWin._ftiQueuedChunks = chunksB64.slice();
+            pWin._ftiQueueIndex = 0;
+            pWin._ftiResumeIndex = 0;
+            playFrom(0);
         }}
     }})();
     </script>
     """
     components.html(html, height=height, scrolling=False)
-
-def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%"):
-    """새 답변 시작 시 큐를 초기화하고 첫 조각을 먼저 재생한 뒤, 나머지 조각은 기존 큐 뒤에 append만 함"""
-    clean_txt = normalize_for_tts(answer_text)
-    chunks = split_sentences_for_tts(clean_txt)
-    if not chunks:
-        return
-
-    # 1) 새 답변 시작 시에만 기존 재생/큐를 초기화
-    reset_html = """
-    <script>
-    (function() {
-        const pWin = window.parent || window;
-        if (typeof pWin._ftiClearSpeechQueue === 'function') {
-            pWin._ftiClearSpeechQueue();
-        } else {
-            try {
-                if (pWin._ftiCurrentAudio) {
-                    pWin._ftiCurrentAudio.pause();
-                    pWin._ftiCurrentAudio.src = '';
-                    pWin._ftiCurrentAudio = null;
-                }
-                if (pWin.speechSynthesis) {
-                    pWin.speechSynthesis.cancel();
-                }
-            } catch (e) {}
-            pWin._ftiQueuedChunks = [];
-            pWin._ftiQueueIndex = 0;
-            pWin._ftiResumeIndex = 0;
-            pWin._ftiQueuePlaying = false;
-            pWin._ftiHasPausedSpeech = false;
-        }
-    })();
-    </script>
-    """
-    components.html(reset_html, height=0, scrolling=False)
-
-    # 2) 첫 조각 합성 및 즉시 재생 시작
-    first_mp3 = synthesize_edge_mp3(chunks[0], voice=voice, rate=rate, volume=volume)
-    if not first_mp3:
-        play_queued_mp3_chunks([], fallback_text=clean_txt)
-        return
-
-    play_queued_mp3_chunks([first_mp3], fallback_text=clean_txt, append=False)
-
-    # 3) 나머지 조각은 순차적으로 합성되는 대로 기존 큐 뒤에 append만 수행
-    if len(chunks) > 1:
-        for idx, chunk in enumerate(chunks[1:], start=1):
-            try:
-                mp3_bytes = synthesize_edge_mp3(chunk, voice=voice, rate=rate, volume=volume)
-                if mp3_bytes:
-                    append_queued_mp3_chunks([mp3_bytes], fallback_text=clean_txt)
-            except Exception as e:
-                print(f"[TTS chunk {idx} append error]: {e}")
