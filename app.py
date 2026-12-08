@@ -1334,3 +1334,289 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
         return f"❌ API 호출 오류 (HTTP {e.code}): {err_msg}"
     except Exception as e:
         return f"❌ 통신 중 오류가 발생했습니다: {str(e)}"
+
+# ---------------------------------------------------------
+# [3] 이전 대화 기록 화면 출력
+# ---------------------------------------------------------
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+back_guard_html = """
+<script>
+(function() {
+    const win = window.parent;
+    if (!win) return;
+
+    const EXIT_WINDOW_MS = 3000;
+    if (typeof win._ftiLastBackTime !== 'number') {
+        win._ftiLastBackTime = 0;
+    }
+
+    function pushGuardState() {
+        try {
+            win.history.pushState({ ftiGuard: true, ts: Date.now() }, '', win.location.href);
+        } catch (e) {}
+    }
+
+    function showExitToast(msg) {
+        try {
+            const doc = win.document;
+            let toast = doc.getElementById('fti-back-toast');
+            if (!toast) {
+                toast = doc.createElement('div');
+                toast.id = 'fti-back-toast';
+                toast.style.cssText = [
+                    'position:fixed',
+                    'bottom:88px',
+                    'left:50%',
+                    'transform:translateX(-50%)',
+                    'background:rgba(30,30,30,0.94)',
+                    'color:#fff',
+                    'padding:10px 14px',
+                    'border-radius:8px',
+                    'font-size:13px',
+                    'font-weight:bold',
+                    'z-index:99999',
+                    'box-shadow:0 4px 12px rgba(0,0,0,0.35)',
+                    'pointer-events:none',
+                    'text-align:center',
+                    'max-width:85vw'
+                ].join(';');
+                doc.body.appendChild(toast);
+            }
+            toast.innerText = msg;
+            toast.style.display = 'block';
+            clearTimeout(win._ftiBackToastTimer);
+            win._ftiBackToastTimer = setTimeout(() => {
+                toast.style.display = 'none';
+            }, EXIT_WINDOW_MS);
+        } catch (e) {}
+    }
+
+    function closeSidebarIfOpen() {
+        try {
+            const doc = win.document;
+            const sidebar = doc.querySelector('section[data-testid="stSidebar"]');
+            if (!sidebar) return false;
+            const rect = sidebar.getBoundingClientRect();
+            const isOpen = rect.width > 50 && rect.right > 50;
+            if (!isOpen) return false;
+
+            const collapseBtn =
+                doc.querySelector('button[data-testid="stSidebarCollapseButton"]') ||
+                doc.querySelector('[data-testid="stSidebar"] button[aria-label*="Close"]') ||
+                doc.querySelector('[data-testid="stSidebar"] button[aria-label*="닫기"]') ||
+                doc.querySelector('[data-testid="stSidebar"] button');
+
+            if (collapseBtn) {
+                collapseBtn.click();
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    if (!win._ftiBackGuardInstalled) {
+        win._ftiBackGuardInstalled = true;
+
+        win.addEventListener('popstate', function() {
+            const closedSidebar = closeSidebarIfOpen();
+            if (closedSidebar) {
+                pushGuardState();
+                return;
+            }
+
+            const now = Date.now();
+            if (now - win._ftiLastBackTime <= EXIT_WINDOW_MS) {
+                win._ftiLastBackTime = 0;
+                win.history.back();
+                return;
+            }
+
+            win._ftiLastBackTime = now;
+            pushGuardState();
+            showExitToast('뒤로가기를 한 번 더 누르면 FTI를 나갑니다.');
+        });
+    }
+
+    setTimeout(pushGuardState, 100);
+})();
+</script>
+"""
+safe_html(back_guard_html, height=0)
+
+# ---------------------------------------------------------
+# [4] 질문 처리, FTI 대답 생성 및 음성 출력
+# ---------------------------------------------------------
+raw_prompt = st.chat_input(
+    "질문을 입력하거나 파일(PDF/CSV/ST/이미지) 드래그 / 캡처 붙여넣기(Ctrl+V) / 음성(`) 질문하세요...",
+    accept_file="multiple",
+    file_type=["png", "jpg", "jpeg", "webp", "mp4", "mov", "webm", "mp3", "wav", "m4a", "pdf", "csv", "txt", "xml", "st"]
+)
+
+def scroll_to_message(msg_index):
+    """방금 한 질문을 위쪽으로 끌어올리고, 답변은 아래로 차분히 깔리도록 스크롤을 1회만 맞춤"""
+    import time
+    nonce = time.time_ns()
+    safe_html(f"""
+    <script>
+    // nonce: {nonce}
+    (function() {{
+        let tries = 0;
+        let done = false;
+        let userScrolled = false;
+        const pWin = window.parent;
+        const doc = pWin.document;
+
+        const stopScroll = () => {{
+            userScrolled = true;
+            done = true;
+        }};
+        pWin.addEventListener('wheel', stopScroll, {{ once: true, passive: true, capture: true }});
+        pWin.addEventListener('touchstart', stopScroll, {{ once: true, passive: true, capture: true }});
+
+        function getScrollContainer(el) {{
+            let cur = el.parentElement;
+            while (cur && cur !== doc.body) {{
+                const ov = pWin.getComputedStyle(cur).overflowY;
+                if ((ov === 'auto' || ov === 'scroll') && cur.scrollHeight > cur.clientHeight + 10) {{
+                    return cur;
+                }}
+                cur = cur.parentElement;
+            }}
+            return doc.scrollingElement || doc.documentElement;
+        }}
+
+        const timer = setInterval(() => {{
+            tries++;
+            if (done || userScrolled || tries > 10) {{
+                clearInterval(timer);
+                return;
+            }}
+            const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
+            const target = messages[{msg_index}];
+            if (target) {{
+                const scroller = getScrollContainer(target);
+                const sRect = scroller.getBoundingClientRect ? scroller.getBoundingClientRect() : {{ top: 0 }};
+                const tRect = target.getBoundingClientRect();
+                const topPos = scroller.scrollTop + (tRect.top - sRect.top) - 72;
+                scroller.scrollTo({{ top: Math.max(0, topPos), behavior: 'instant' }});
+                done = true;
+                clearInterval(timer);
+            }}
+        }}, 80);
+    }})();
+    </script>
+    """, height=0)
+
+def render_file_badge(file_obj):
+    """첨부 파일 미리보기(이미지 썸네일 / 문서 카드)"""
+    if not file_obj:
+        return
+    fname = file_obj.name
+    fsize_kb = len(file_obj.getvalue()) / 1024
+    is_img = fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+
+    if is_img:
+        st.image(file_obj.getvalue(), width=220, caption=f"🖼️ {fname} ({fsize_kb:.1f}KB)")
+    else:
+        st.markdown(
+            f"""
+            <div style="display:inline-flex; align-items:center; gap:8px; background:#f0f4f9; border:1px solid #d2e3fc; border-radius:10px; padding:8px 12px; margin-bottom:8px; font-size:13px; color:#1f1f1f;">
+                <span style="font-size:18px;">📄</span>
+                <div>
+                    <div style="font-weight:bold;">{fname}</div>
+                    <div style="font-size:11px; color:#5f6368;">첨부됨 · {fsize_kb:.1f}KB</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+if raw_prompt:
+    user_input = raw_prompt.text or ""
+    active_file = list(raw_prompt.files) if raw_prompt.files else (list(uploaded_file) if uploaded_file else [])
+
+    if not user_input and active_file:
+        user_input = "이 첨부 파일을 분석하고 문제점이나 핵심 내용을 설명해 줘."
+
+    is_voice_query = False
+    if user_input.startswith("[VOICE]"):
+        is_voice_query = True
+        user_input = user_input.replace("[VOICE]", "", 1).strip()
+
+    corrected_input = apply_fa_corrections(user_input)
+
+    file_names = ", ".join(f"`{f.name}`" for f in active_file)
+    file_label = f"📎 **첨부 파일 ({len(active_file)}개):** {file_names}\n\n" if active_file else ""
+    st.session_state.messages.append({"role": "user", "content": file_label + corrected_input})
+
+    safe_html("""
+    <script>
+    (function() {
+        const p = window.parent;
+        if (!p) return;
+        try {
+            if (p._ftiCurrentAudio) {
+                p._ftiCurrentAudio.pause();
+                p._ftiCurrentAudio = null;
+            }
+            if (p.speechSynthesis) {
+                p.speechSynthesis.cancel();
+            }
+        } catch (e) {}
+    })();
+    </script>
+    """, height=0)
+
+    with st.chat_message("user"):
+        if active_file:
+            for f in active_file:
+                render_file_badge(f)
+        st.markdown(corrected_input)
+
+    spinner_msg = f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..." if active_file else "FTI가 대답을 찾고 있습니다..."
+    with st.chat_message("assistant"):
+        with st.spinner(spinner_msg):
+            answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
+
+        lines = answer_text.splitlines()
+        footer_lines = [
+            ln for ln in lines
+            if any(k in ln for k in ("원문 PDF 발췌 참조", "매뉴얼 내 일치 페이지 없음", "파일선택", "AI응답", "⏱"))
+        ]
+        body_lines = [
+            ln for ln in lines
+            if ln not in footer_lines and ln.strip() != "---"
+        ]
+        clean_body = "\n".join(body_lines).strip()
+        header_meta = "<br>".join(
+            x.strip().replace("`", "") for x in footer_lines if x.strip()
+        )
+
+        if header_meta:
+            st.markdown(
+                f'<div class="fti-top-head">📌 {header_meta}</div>',
+                unsafe_allow_html=True,
+            )
+
+        st.markdown(clean_body if clean_body else answer_text)
+        st.session_state.messages.append({"role": "assistant", "content": answer_text})
+        scroll_to_message(len(st.session_state.messages) - 1)
+
+        if is_voice_query:
+            next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
+            st.session_state["voice_turn_id"] = next_turn
+            voice_signature = f"{next_turn}::{hash(answer_text)}"
+            if st.session_state.get("last_spoken_signature") != voice_signature:
+                st.session_state["last_spoken_signature"] = voice_signature
+                speak_answer_fast(answer_text)
+```[cite: 3]
+
+### 붙여넣은 뒤 확인
+* 파일 맨 아래에 `# [3] 이전 대화 기록 화면 출력`부터 `speak_answer_fast(answer_text)`까지 들어갔는지 확인하세요[cite: 3].
+* 저장하신 뒤 화면 아래에 **질문 입력창**이 다시 나타나는지 확인해 보세요!
