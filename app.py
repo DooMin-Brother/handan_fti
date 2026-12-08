@@ -40,19 +40,8 @@ _fti_icon_svg = """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="5
 </svg>"""
 _fti_icon_b64 = base64.b64encode(_fti_icon_svg.encode("utf-8")).decode("utf-8")
 
-st.title("한단제어기술 인공지능 기술지원")
-st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
-
 if not render_login_gate():
     st.stop()
-
-st.markdown(f"""
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{_fti_icon_b64}">
-<link rel="apple-touch-icon" href="data:image/svg+xml;base64,{_fti_icon_b64}">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="application-name" content="FTI">
-""", unsafe_allow_html=True)
 
 st.markdown(f"""
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{_fti_icon_b64}">
@@ -90,9 +79,6 @@ section[data-testid="stSidebar"] h3 {
 }
 </style>
 """, unsafe_allow_html=True)
-
-if not render_login_gate():
-    st.stop()
 
 st.title("한단제어기술 인공지능 기술지원")
 st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
@@ -736,10 +722,15 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
             if not pool_items or depth_len <= 0:
                 return list(candidate_pdfs or [])
             prefix = tuple(chosen_path[:depth_len])
-            matched = [
-                m["name"] for m in pool_items
-                if tuple((m.get("path") or [])[:depth_len]) == prefix
-            ]
+            matched = []
+            for m in pool_items:
+                lv = m.get("levels")
+                if not lv:
+                    raw = m.get("path") or m.get("name") or ""
+                    parts = [p.strip() for p in str(raw).split("/") if p.strip()]
+                    lv = parts[:-1] if parts and parts[-1].lower().endswith(".pdf") else parts
+                if tuple(lv[:depth_len]) == prefix:
+                    matched.append(m["name"])
             return matched if matched else list(candidate_pdfs or [])
 
         stage_pools = []
@@ -1588,6 +1579,7 @@ if raw_prompt:
 
         st.markdown(clean_body if clean_body else answer_text)
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
+        scroll_to_message(len(st.session_state.messages) - 1)
 
         if is_voice_query:
             voice_signature = f"{st.session_state.get('voice_turn_id', 0)}::{hash(answer_text)}"
