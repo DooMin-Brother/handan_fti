@@ -1643,4 +1643,3 @@ if raw_prompt:
             if st.session_state.get("last_spoken_signature") != voice_signature:
                 st.session_state["last_spoken_signature"] = voice_signature
                 speak_answer_fast(answer_text)
-```[cite: 3]
