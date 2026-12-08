@@ -1180,7 +1180,6 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
         return f"❌ API 호출 오류 (HTTP {e.code}): {err_msg}"
     except Exception as e:
         return f"❌ 통신 중 오류가 발생했습니다: {str(e)}"
-```[cite: 1]
 
 ### 왜 그 줄에서 에러가 났는지
 첨부된 코드에는 아래쪽에 `except urllib.error.HTTPError`가 들어 있지만[cite: 1], 실제 실행 중인 파일에서는 **그 아래 `except` 블록이 없거나 들여쓰기가 어긋나 있거나, 바로 위쪽 `try:`/`for` 블록의 들여쓰기가 깨져 있을 때** `fname = item.split(" (")[0].strip()` 줄에서 `expected 'except' or 'finally' block` 에러가 발생합니다.
