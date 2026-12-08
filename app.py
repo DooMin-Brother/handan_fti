@@ -1014,15 +1014,17 @@ with st.sidebar:
         };
 
         recognition.onend = function() {
+            const shouldSubmit = !!window._pendingVoiceSubmit;
+            window._pendingVoiceSubmit = false;
             recognizing = false;
             isVoiceActive = false;
             updateVoiceButtonUI(false);
             statusBanner.style.color = '#ff6b6b';
             statusBanner.innerText = "🔴 대기 중 (`키 1회: 시작 / 2회: 전송)";
 
-            if (window._pendingVoiceSubmit) {
-                window._pendingVoiceSubmit = false;
+            if (shouldSubmit) {
                 const finalQuery = (accumulatedText || liveTranscript.innerText || "").trim();
+                accumulatedText = '';
                 const isEmptyQuery = !finalQuery || finalQuery === '대기 중...' || finalQuery === '말씀해 주세요...';
 
                 if (isEmptyQuery) {
@@ -1619,7 +1621,9 @@ if raw_prompt:
         scroll_to_message(len(st.session_state.messages) - 1)
 
         if is_voice_query:
-            voice_signature = f"{st.session_state.get('voice_turn_id', 0)}::{hash(answer_text)}"
+            next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
+            st.session_state["voice_turn_id"] = next_turn
+            voice_signature = f"{next_turn}::{hash(answer_text)}"
             if st.session_state.get("last_spoken_signature") != voice_signature:
                 st.session_state["last_spoken_signature"] = voice_signature
                 speak_answer_fast(answer_text)
