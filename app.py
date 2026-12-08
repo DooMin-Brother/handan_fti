@@ -255,12 +255,20 @@ def pick_pdfs_with_ai(prompt, all_pdfs, key):
         return []
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={key}"
     file_list_str = "\n".join([f"{i+1}. {p}" for i, p in enumerate(all_pdfs)])
+
+    chosen_path = st.session_state.get("chosen_folder_path") or []
+    scope_text = " > ".join(str(x).strip() for x in chosen_path if str(x).strip()) or "전체 폴더"
+    maker_hint = str(chosen_path[0]).strip() if chosen_path else ""
+
     router_prompt = (
+        f"현재 선택된 기준 경로: {scope_text}\n"
         f"다음은 보유 중인 FA 매뉴얼 PDF 목록입니다.\n{file_list_str}\n\n"
         f"사용자 질문: {prompt}\n\n"
         "위 질문에 답하기 위해 반드시 열어야 할 가장 관련 높은 매뉴얼 번호를 1~2개 골라 쉼표로 구분해 숫자만 출력하세요. (예: 12, 15)\n"
-        "※ 미쓰비시 PLC 질문에서 기종이 명시되지 않은 경우, iQ-R(R 시리즈) → Q 시리즈 → FX 시리즈 우선순위로 매뉴얼을 선택하세요.\n"
-        "※ 특정 PLC 명령어(예: IMASK, EI, DI, MOV, CJ, FROM, TO 등)의 기능·사용법·구조를 묻는 질문이면 반드시 '명령' 또는 '명령어'가 포함된 매뉴얼을 최우선으로 선택하세요. ('응용편'이나 '하드웨어편' 제외)"
+        + (f"※ '{maker_hint}' 기준이 선택된 상태이므로 타 제조사 매뉴얼보다 '{maker_hint}' 관련 매뉴얼을 우선 선택하세요.\n" if maker_hint else "")
+        + "※ 모션 제어(SMC_, MC_, 축, 원점, 캠, 모션 등) 관련 질문이면 'Motion Control' 또는 모션 관련 매뉴얼을 우선 포함하세요.\n"
+        + "※ 미쓰비시 PLC 질문에서 기종이 명시되지 않은 경우, iQ-R(R 시리즈) → Q 시리즈 → FX 시리즈 우선순위로 매뉴얼을 선택하세요.\n"
+        + "※ 특정 PLC 명령어(예: IMASK, EI, DI, MOV, CJ, FROM, TO 등)의 기능·사용법·구조를 묻는 질문이면 반드시 '명령' 또는 '명령어'가 포함된 매뉴얼을 최우선으로 선택하세요. ('응용편'이나 '하드웨어편' 제외)"
     )
     data = {
         "contents": [{"parts": [{"text": router_prompt}]}],
@@ -627,6 +635,10 @@ with st.sidebar:
         help="선택된 폴더 안의 매뉴얼 파일만 표시됩니다."
     )
 
+    # ▼ 추가: 다른 함수에서도 현재 선택 폴더와 매뉴얼 목록을 읽을 수 있게 저장 ▼
+    st.session_state["chosen_folder_path"] = list(chosen_folder_path) if chosen_folder_path else []
+    st.session_state["current_pool_items"] = list(current_pool) if current_pool else []
+
     is_admin_user = bool(locals().get("is_admin", False))
     if drive_mode and is_admin_user:
         if st.button("🔄 매뉴얼 목록 새로고침", use_container_width=True, key="btn_refresh_pdfs"):
@@ -680,37 +692,23 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
             "- 예외 상황이나 아주 세부적인 내용은 생략하고, 끝에 '더 상세한 설명이나 추가 예시가 필요하면 말씀해 주세요.'라고 한 줄만 덧붙이세요.\n"
         )
 
-    # ▼ 여기에 제조사·폴더 기준 고정 및 교차 오염 방지 원칙 추가 ▼
-    selected_folder_path = (
-        locals().get("selected_folder_path")
-        or globals().get("selected_folder_path")
-        or st.session_state.get("selected_folder_path")
-        or ""
-    )
-    folder_label = str(selected_folder_path).strip()
-
-    if folder_label:
-        system_instruction += (
-            "\n[제조사·폴더 기준 고정 및 교차 오염 방지]\n"
-            f"- 현재 선택된 기준 범위: '{folder_label}'.\n"
-            "- 선택된 제조사·폴더 기준을 최우선으로 고정하세요(예: Inovance 선택 시 Mitsubishi iQ-R/Q/FX/S(P).DRV 기준 우선 적용 금지).\n"
-            "- 매뉴얼 일치 페이지가 없거나 부족하더라도 선택된 제조사·제품군 체계를 먼저 기준으로 설명하고, "
-            "최상위 폴더까지 확인해도 해당 매뉴얼에 없는 내용이라 타사 제품·사례나 일반 기준을 참고해야 할 때만 "
-            "'선택한 매뉴얼에 없는 내용이며 참고용으로 타사/일반 기준을 덧붙인다'고 명확히 구분해 안내하세요.\n"
-        )
-
     t0 = time.perf_counter()
     parts = []
     prompt = apply_stt_correction(prompt)
 
-    # 사이드바에서 만든 선택 폴더 경로 변수명(예: selected_folder_path)에 맞춰 사용
-    selected_folder_path = (
-        locals().get("selected_folder_path")
-        or globals().get("selected_folder_path")
-        or st.session_state.get("selected_folder_path")
-        or ""
-    )
-    folder_label = str(selected_folder_path).strip()
+    chosen_path = st.session_state.get("chosen_folder_path") or []
+    folder_label = " > ".join(str(x).strip() for x in chosen_path if str(x).strip())
+
+    # ▼ 추가: 제조사·폴더 기준 고정 및 교차 오염 방지 원칙 ▼
+    if folder_label:
+        system_instruction += (
+            "\n[제조사·폴더 기준 고정 및 교차 오염 방지]\n"
+            f"- 현재 선택된 기준 범위: '{folder_label}'.\n"
+            "- 선택된 제조사·폴더 기준을 최우선으로 고정하세요(예: 이노밴스 선택 시 미쓰비시 기준 우선 적용 금지).\n"
+            "- 매뉴얼 일치 페이지가 없거나 부족하더라도 선택된 제조사·제품군 체계를 먼저 기준으로 설명하고, "
+            "최상위 폴더까지 확인해도 해당 매뉴얼에 없는 내용이라 타사 제품·사례나 일반 기준을 참고해야 할 때만 "
+            "'선택한 매뉴얼에 없는 내용이며 참고용으로 타사/일반 기준을 덧붙인다'고 명확히 구분해 안내하세요.\n"
+        )
 
     search_prompt = (
         f"[선택된 매뉴얼 폴더: {folder_label} | 해당 폴더/제조사 기준으로만 답변]\n{prompt}"
@@ -726,23 +724,67 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
     if uploaded_file and not has_en_keyword and not selected_pdfs:
         slice_bytes, ref_info = None, []
     else:
-        t1 = time.perf_counter()
-        search_targets = (
-            list(selected_pdfs)
-            if selected_pdfs
-            else pick_pdfs_with_ai(search_prompt, candidate_pdfs, key)
+        motion_hint = (
+            " (Motion Control / AM_AC / SMC_ / MC_ 모션 매뉴얼 우선 확인)"
+            if re.search(r"(SMC|MC_|모션|축|원점|연속|캠)", prompt, re.IGNORECASE)
+            else ""
         )
-        t_pick = time.perf_counter() - t1
+        effective_search_prompt = f"{search_prompt}{motion_hint}"
+        pool_items = st.session_state.get("current_pool_items") or []
 
-        t2 = time.perf_counter()
-        slice_bytes, ref_info = extract_relevant_pdf_slice(
-            search_prompt,
-            search_targets,
-            pdf_id_map,
-            max_pages=6,
-            stop_after_first_hit=(not selected_pdfs),
-        )
-        t_slice = time.perf_counter() - t2
+        def _names_for_depth(depth_len):
+            if not pool_items or depth_len <= 0:
+                return list(candidate_pdfs or [])
+            prefix = tuple(chosen_path[:depth_len])
+            matched = [
+                m["name"] for m in pool_items
+                if tuple((m.get("path") or [])[:depth_len]) == prefix
+            ]
+            return matched if matched else list(candidate_pdfs or [])
+
+        stage_pools = []
+        if selected_pdfs:
+            stage_pools.append(("세부선택", list(selected_pdfs)))
+        stage_pools.append(("선택폴더", list(candidate_pdfs or [])))
+        if len(chosen_path) >= 2:
+            stage_pools.append(("상위폴더", _names_for_depth(len(chosen_path) - 1)))
+        if len(chosen_path) >= 1:
+            stage_pools.append(("최상위폴더", _names_for_depth(1)))
+        if candidate_pdfs:
+            stage_pools.append(("전체폴더", list(candidate_pdfs)))
+
+        seen_signatures = set()
+        dedup_stages = []
+        for stage_name, pool_list in stage_pools:
+            sig = (stage_name, tuple(pool_list))
+            if pool_list and sig not in seen_signatures:
+                seen_signatures.add(sig)
+                dedup_stages.append((stage_name, pool_list))
+
+        slice_bytes, ref_info = None, []
+        t1 = time.perf_counter()
+        for stage_name, pool_list in dedup_stages:
+            search_targets = (
+                list(pool_list)
+                if stage_name == "세부선택"
+                else pick_pdfs_with_ai(effective_search_prompt, pool_list, key)
+            )
+            if not search_targets:
+                continue
+
+            t2 = time.perf_counter()
+            slice_bytes, ref_info = extract_relevant_pdf_slice(
+                effective_search_prompt,
+                search_targets,
+                pdf_id_map,
+                max_pages=6,
+                stop_after_first_hit=(stage_name != "세부선택"),
+            )
+            t_slice += time.perf_counter() - t2
+
+            if slice_bytes:
+                break
+        t_pick = time.perf_counter() - t1
 
     if slice_bytes:
         parts.append({
