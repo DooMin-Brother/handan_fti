@@ -680,6 +680,25 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
             "- 예외 상황이나 아주 세부적인 내용은 생략하고, 끝에 '더 상세한 설명이나 추가 예시가 필요하면 말씀해 주세요.'라고 한 줄만 덧붙이세요.\n"
         )
 
+    # ▼ 여기에 제조사·폴더 기준 고정 및 교차 오염 방지 원칙 추가 ▼
+    selected_folder_path = (
+        locals().get("selected_folder_path")
+        or globals().get("selected_folder_path")
+        or st.session_state.get("selected_folder_path")
+        or ""
+    )
+    folder_label = str(selected_folder_path).strip()
+
+    if folder_label:
+        system_instruction += (
+            "\n[제조사·폴더 기준 고정 및 교차 오염 방지]\n"
+            f"- 현재 선택된 기준 범위: '{folder_label}'.\n"
+            "- 선택된 제조사·폴더 기준을 최우선으로 고정하세요(예: Inovance 선택 시 Mitsubishi iQ-R/Q/FX/S(P).DRV 기준 우선 적용 금지).\n"
+            "- 매뉴얼 일치 페이지가 없거나 부족하더라도 선택된 제조사·제품군 체계를 먼저 기준으로 설명하고, "
+            "최상위 폴더까지 확인해도 해당 매뉴얼에 없는 내용이라 타사 제품·사례나 일반 기준을 참고해야 할 때만 "
+            "'선택한 매뉴얼에 없는 내용이며 참고용으로 타사/일반 기준을 덧붙인다'고 명확히 구분해 안내하세요.\n"
+        )
+
     t0 = time.perf_counter()
     parts = []
     prompt = apply_stt_correction(prompt)
