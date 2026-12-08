@@ -764,6 +764,7 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
         if selected_pdfs:
             stage_pools.append(("세부선택", list(selected_pdfs)))
         stage_pools.append(("선택폴더", list(candidate_pdfs or [])))
+
         if len(chosen_path) >= 2:
             stage_pools.append(("상위폴더", _names_for_depth(len(chosen_path) - 1)))
         if len(chosen_path) >= 1:
