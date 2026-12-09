@@ -31,6 +31,28 @@ def normalize_for_tts(raw_text: str) -> str:
     txt = txt.replace("**", "").replace("__", "").replace("`", "")
     txt = re.sub(r"^#{1,6}\s*", "", txt, flags=re.MULTILINE)
 
+txt = re.sub(r"```[\s\S]*?```", " ", txt)
+    txt = txt.replace("**", "").replace("__", "").replace("`", "")
+    txt = re.sub(r"^#{1,6}\s*", "", txt, flags=re.MULTILINE)
+
+    # FA 전문 용어 한글 발음 치환
+    fa_pronunciation_map = {
+        r"\bEtherCAT\b": "이더캣",
+        r"\bPLCopen\b": "피엘씨오픈",
+        r"\bPROFINET\b": "프로피넷",
+        r"\bEtherNet/IP\b": "이더넷아이피",
+        r"\bCANopen\b": "캔오픈",
+        r"\bCANlink\b": "캔링크",
+        r"\bCODESYS\b": "코디시스",
+        r"\bModbus\b": "모드버스",
+        r"\bSERVO\b": "서보",
+    }
+    for pattern, kor_pron in fa_pronunciation_map.items():
+        txt = re.sub(pattern, kor_pron, txt, flags=re.IGNORECASE)
+
+    # 괄호 안 긴 영문 대문자/코드성 설명 정리
+    txt = re.sub(r"\([A-Za-z0-9_./\-\s]{18,}\)", " ", txt)
+
     # 괄호 안 긴 영문 대문자/코드성 설명 정리
     txt = re.sub(r"\([A-Za-z0-9_./\-\s]{18,}\)", " ", txt)
 
