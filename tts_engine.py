@@ -31,7 +31,7 @@ def normalize_for_tts(raw_text: str) -> str:
     txt = txt.replace("**", "").replace("__", "").replace("`", "")
     txt = re.sub(r"^#{1,6}\s*", "", txt, flags=re.MULTILINE)
 
-    # 괄호 안 긴 영문 대문자/코드성 설명 정리 (예: (SMC_AXIS_ERROR_DURING_MOTION) 등)
+    # 괄호 안 긴 영문 대문자/코드성 설명 정리
     txt = re.sub(r"\([A-Za-z0-9_./\-\s]{18,}\)", " ", txt)
 
     # 범위/화살표/표·구분선 기호 자연어 변환
@@ -74,7 +74,6 @@ def split_sentences_for_tts(
     for part in raw_parts:
         limit = first_max_chars if is_first_chunk else chunk_max_chars
 
-        # 단일 part 자체가 limit를 넘으면 공백 기준으로 잘라 넣음
         if len(part) > limit:
             if buf:
                 chunks.append(buf)
@@ -119,6 +118,7 @@ def split_sentences_for_tts(
 
     return chunks
 
+
 @st.cache_data(show_spinner=False, ttl=3600, max_entries=64)
 def synthesize_edge_mp3(text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%") -> bytes | None:
     """단일 문장/청크를 edge-tts로 MP3 바이트로 합성하고 캐싱"""
@@ -139,8 +139,10 @@ def synthesize_edge_mp3(text: str, voice: str = "ko-KR-SunHiNeural", rate: str =
             return loop.run_until_complete(_run())
         finally:
             loop.close()
-    except Exception:
+    except Exception as e:
+        print(f"[TTS synthesize error]: {e}")
         return None
+
 
 def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%"):
     clean_txt = normalize_for_tts(answer_text)
@@ -160,10 +162,14 @@ def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: 
                 mp3_bytes = fut.result()
                 if mp3_bytes:
                     all_mp3.append(mp3_bytes)
+                else:
+                    print(f"[TTS chunk {idx} empty mp3]")
             except Exception as e:
                 print(f"[TTS chunk {idx} synth error]: {e}")
 
+    print(f"[TTS] chunks={len(chunks)}, synthesized={len(all_mp3)}")
     play_queued_mp3_chunks(all_mp3, fallback_text=clean_txt, append=False)
+
 
 def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", height: int = 0, append: bool = False):
     """append=False면 큐를 세팅해 재생 시작, append=True면 기존 큐 뒤에 새 조각을 그대로 덧붙임"""
@@ -178,6 +184,8 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         const chunksB64 = {json.dumps(b64_list)};
         const fallbackText = {fallback_json};
         const isAppend = {append_js};
+        const playToken = Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+        pWin._ftiActivePlayToken = playToken;
 
         document.addEventListener('keydown', function(e) {{
             if ((e.code === 'Backquote' || e.key === '`' || e.keyCode === 192) && window.parent && typeof window.parent._ftiBackquoteHandler === 'function') {{
@@ -196,6 +204,7 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
                 if (pWin._ftiCurrentAudio) {{
                     pWin._ftiCurrentAudio.onended = null;
                     pWin._ftiCurrentAudio.onerror = null;
+                    pWin._ftiCurrentAudio.oncanplaythrough = null;
                     pWin._ftiCurrentAudio.pause();
                     pWin._ftiCurrentAudio.src = '';
                     pWin._ftiCurrentAudio = null;
@@ -211,14 +220,17 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
                 parts.forEach((s) => {{
                     const u = new pWin.SpeechSynthesisUtterance(s);
                     u.lang = 'ko-KR';
-                    u.rate = 1.2;
+                    u.rate = 1.15;
                     pWin.speechSynthesis.speak(u);
                 }});
-            }} catch (e) {{}}
+            }} catch (e) {{
+                console.warn("[TTS] fallback speechSynthesis failed:", e);
+            }}
         }}
 
         if (!chunksB64 || chunksB64.length === 0) {{
             if (!isAppend && fallbackText) {{
+                console.warn("[TTS] no mp3 chunks generated, using fallback");
                 stopCurrentAudioOnly();
                 speakFallback(fallbackText);
             }}
@@ -233,6 +245,9 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         }}
 
         function playFrom(startIdx) {{
+            if (pWin._ftiActivePlayToken !== playToken) {{
+                return;
+            }}
             stopCurrentAudioOnly();
 
             if (!Array.isArray(pWin._ftiQueuedChunks) || startIdx >= pWin._ftiQueuedChunks.length) {{
@@ -254,17 +269,24 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
             audio.preload = "auto";
             pWin._ftiCurrentAudio = audio;
 
-            audio.onended = function() {{
+            let advanced = false;
+            const goNext = (reason) => {{
+                if (advanced || pWin._ftiActivePlayToken !== playToken) return;
+                advanced = true;
+                if (reason) {{
+                    console.warn("[TTS] chunk", currentIdx, "moved next due to:", reason);
+                }}
                 pWin._ftiQueueIndex = nextIdx;
                 pWin._ftiResumeIndex = nextIdx;
                 playFrom(nextIdx);
             }};
 
-            audio.onerror = function(err) {{
-                console.warn("[TTS] audio error at chunk", currentIdx, err);
-                pWin._ftiQueueIndex = nextIdx;
-                pWin._ftiResumeIndex = nextIdx;
-                playFrom(nextIdx);
+            audio.onended = function() {{
+                goNext("");
+            }};
+
+            audio.onerror = function() {{
+                goNext("audio.onerror");
             }};
 
             const playPromise = audio.play();
@@ -274,6 +296,8 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
                     if (currentIdx === 0 && fallbackText) {{
                         pWin._ftiQueuePlaying = false;
                         speakFallback(fallbackText);
+                    }} else {{
+                        goNext("play_rejected");
                     }}
                 }});
             }}
