@@ -1731,6 +1731,33 @@ if raw_prompt:
                     st.session_state["last_spoken_signature"] = voice_signature
                     speak_answer_fast(answer_text)
 
+            # 최신 질문·답변이 화면 맨 위에 오도록 최상단 스크롤 고정
+            safe_html("""
+            <script>
+            (function() {
+                const pWin = window.parent || window;
+                const doc = pWin.document;
+                function toTop() {
+                    try { pWin.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
+                    const targets = [
+                        doc && doc.scrollingElement,
+                        doc && doc.documentElement,
+                        doc && doc.body,
+                        doc && doc.querySelector('[data-testid="stMain"]'),
+                        doc && doc.querySelector('[data-testid="stAppViewContainer"]')
+                    ];
+                    targets.forEach((el) => {
+                        if (el && typeof el.scrollTop === 'number') {
+                            el.scrollTop = 0;
+                        }
+                    });
+                }
+                toTop();
+                [80, 300, 700, 1200].forEach((ms) => setTimeout(toTop, ms));
+            })();
+            </script>
+            """, height=0)
+
         if len(st.session_state.messages) >= 4:
             st.markdown("---")
 
