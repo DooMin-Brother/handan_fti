@@ -1333,8 +1333,12 @@ back_guard_html = """
     if (!win) return;
 
     const EXIT_WINDOW_MS = 3000;
+    const VOICE_GRACE_MS = 3500;
     if (typeof win._ftiLastBackTime !== 'number') {
         win._ftiLastBackTime = 0;
+    }
+    if (typeof win._ftiLastVoiceActionTime !== 'number') {
+        win._ftiLastVoiceActionTime = 0;
     }
 
     function pushGuardState() {
@@ -1405,13 +1409,19 @@ back_guard_html = """
         win._ftiBackGuardInstalled = true;
 
         win.addEventListener('popstate', function() {
+            const now = Date.now();
+
+            if (now - win._ftiLastVoiceActionTime <= VOICE_GRACE_MS) {
+                pushGuardState();
+                return;
+            }
+
             const closedSidebar = closeSidebarIfOpen();
             if (closedSidebar) {
                 pushGuardState();
                 return;
             }
 
-            const now = Date.now();
             if (now - win._ftiLastBackTime <= EXIT_WINDOW_MS) {
                 win._ftiLastBackTime = 0;
                 win.history.back();
