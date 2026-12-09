@@ -848,6 +848,100 @@ with st.sidebar:
 
     st.markdown("**매뉴얼 폴더 선택**")
 
+    _FTI_STORAGE_KEY = "fti_manual_selection_v1"
+
+    # 최초 1회: URL 쿼리 또는 localStorage에서 저장된 f1, f2, f3, docs 복원
+    if not st.session_state.get("_fti_selection_restored"):
+        st.session_state["_fti_selection_restored"] = True
+
+        _saved_f1 = str(st.query_params.get("f1", "") or "").strip()
+        _saved_f2 = str(st.query_params.get("f2", "") or "").strip()
+        _saved_f3 = str(st.query_params.get("f3", "") or "").strip()
+        _saved_docs_raw = str(st.query_params.get("docs", "") or "").strip()
+
+        if not (_saved_f1 or _saved_f2 or _saved_f3 or _saved_docs_raw):
+            _ls_raw = st.session_state.get("_fti_ls_loaded_raw", "")
+            if _ls_raw:
+                try:
+                    _ls_obj = json.loads(_ls_raw)
+                    if isinstance(_ls_obj, dict):
+                        _saved_f1 = str(_ls_obj.get("f1", "") or "").strip()
+                        _saved_f2 = str(_ls_obj.get("f2", "") or "").strip()
+                        _saved_f3 = str(_ls_obj.get("f3", "") or "").strip()
+                        _ls_docs = _ls_obj.get("docs")
+                        if isinstance(_ls_docs, list):
+                            _saved_docs_raw = "||".join(str(x) for x in _ls_docs if x)
+                except Exception:
+                    pass
+
+        _restored_prefix: list[str] = []
+        _restored_pool = parsed_manuals
+        for _step_idx, _target_folder in enumerate([_saved_f1, _saved_f2, _saved_f3], start=1):
+            if not _target_folder:
+                break
+            _step_key = f"folder_step_{_step_idx}_{'_'.join(_restored_prefix) or 'root'}"
+            _avail = sorted({
+                m["levels"][_step_idx - 1]
+                for m in _restored_pool
+                if len(m["levels"]) >= _step_idx and m["levels"][:_step_idx - 1] == _restored_prefix
+            })
+            if _target_folder in _avail:
+                st.session_state[_step_key] = _target_folder
+                _restored_prefix.append(_target_folder)
+                _restored_pool = [
+                    m for m in _restored_pool
+                    if len(m["levels"]) >= _step_idx and m["levels"][_step_idx - 1] == _target_folder
+                ]
+            else:
+                break
+
+        if _saved_docs_raw:
+            _valid_pool_names = {m["name"] for m in _restored_pool}
+            _restored_docs = [
+                x for x in _saved_docs_raw.split("||")
+                if x and x in _valid_pool_names
+            ]
+            if _restored_docs:
+                st.session_state["fti_selected_pdfs"] = _restored_docs
+
+    # URL 쿼리가 비어 있을 때 브라우저 localStorage 값을 한 번 읽어와 세션에 반영
+    if not st.query_params.get("f1") and not st.session_state.get("_fti_ls_sync_done"):
+        st_html(
+            f"""
+            <script>
+            (function() {{
+                try {{
+                    let raw = "";
+                    if (window.parent && window.parent.localStorage) {{
+                        raw = window.parent.localStorage.getItem("{_FTI_STORAGE_KEY}") || "";
+                    }}
+                    if (!raw && window.localStorage) {{
+                        raw = window.localStorage.getItem("{_FTI_STORAGE_KEY}") || "";
+                    }}
+                    if (raw) {{
+                        const parsed = JSON.parse(raw);
+                        const params = new URLSearchParams(window.parent.location.search);
+                        let changed = false;
+                        if (parsed.f1 && !params.get("f1")) {{ params.set("f1", parsed.f1); changed = true; }}
+                        if (parsed.f2 && !params.get("f2")) {{ params.set("f2", parsed.f2); changed = true; }}
+                        if (parsed.f3 && !params.get("f3")) {{ params.set("f3", parsed.f3); changed = true; }}
+                        if (Array.isArray(parsed.docs) && parsed.docs.length && !params.get("docs")) {{
+                            params.set("docs", parsed.docs.join("||"));
+                            changed = true;
+                        }}
+                        if (changed) {{
+                            const nextUrl = window.parent.location.pathname + "?" + params.toString() + window.parent.location.hash;
+                            window.parent.location.replace(nextUrl);
+                        }}
+                    }}
+                }} catch (e) {{}}
+            }})();
+            </script>
+            """,
+            height=0,
+        )
+        st.session_state["_fti_ls_sync_done"] = True
+
     current_pool = parsed_manuals
     chosen_folder_path: list[str] = []
     reached_leaf_folder = False
@@ -898,27 +992,14 @@ with st.sidebar:
 
     candidate_pdfs = [m["name"] for m in current_pool]
 
-    _FTI_STORAGE_KEY = "fti_manual_selection_v1"
-
     _f1 = str(chosen_folder_path[0]).strip() if len(chosen_folder_path) > 0 else ""
     _f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
     _f3 = str(chosen_folder_path[2]).strip() if len(chosen_folder_path) > 2 else ""
-
-    # 최초 1회만 URL 쿼리의 docs 값을 세션에 반영 (candidate_pdfs가 있을 때만)
-    if candidate_pdfs and not st.session_state.get("_fti_docs_restored"):
-        _qp_docs = [
-            x for x in str(st.query_params.get("docs", "") or "").split("||")
-            if x and x in candidate_pdfs
-        ]
-        st.session_state["_fti_docs_restored"] = True
-        if _qp_docs:
-            st.session_state["fti_selected_pdfs"] = _qp_docs
 
     final_folder_label = " > ".join(chosen_folder_path) if chosen_folder_path else "전체 폴더"
     leaf_badge = " · 마지막 폴더" if reached_leaf_folder else ""
     st.caption(f"선택 폴더: **{final_folder_label}**{leaf_badge} ({len(candidate_pdfs)}개)")
 
-    # 현재 candidate_pdfs에 없는 항목만 조용히 걸러냄
     if "fti_selected_pdfs" in st.session_state and candidate_pdfs:
         _filtered = [x for x in st.session_state["fti_selected_pdfs"] if x in candidate_pdfs]
         if _filtered != st.session_state["fti_selected_pdfs"]:
@@ -967,7 +1048,6 @@ with st.sidebar:
             height=0,
         )
 
-    # ▼ 추가: 다른 함수에서도 현재 선택 폴더와 매뉴얼 목록을 읽을 수 있게 저장 ▼
     st.session_state["chosen_folder_path"] = list(chosen_folder_path) if chosen_folder_path else []
     st.session_state["current_pool_items"] = list(current_pool) if current_pool else []
 
