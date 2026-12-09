@@ -1743,8 +1743,8 @@ if raw_prompt:
     </script>
     """, height=4)
 
-        if len(st.session_state.messages) >= 4:
-            st.markdown("---")
+    if len(st.session_state.messages) >= 4:
+        st.markdown("---")
 
     render_chat_board(older_history_area, skip_latest_pair=True)
 else:
