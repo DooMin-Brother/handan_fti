@@ -850,92 +850,92 @@ with st.sidebar:
 
     _FTI_STORAGE_KEY = "fti_manual_selection_v1"
 
-    # 1) URL 쿼리에 f1이 없고 아직 localStorage 동기화를 안 했으면 1회 읽어 쿼리에 반영
-    if not st.query_params.get("f1") and not st.session_state.get("_fti_ls_bootstrapped"):
-        st.session_state["_fti_ls_bootstrapped"] = True
-        st_html(
-            f"""
-            <script>
-            (function() {{
-                try {{
-                    const raw =
-                        (window.parent && window.parent.localStorage && window.parent.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
-                        (window.localStorage && window.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
-                        "";
-                    if (!raw) return;
-                    const data = JSON.parse(raw);
-                    if (!data || !data.f1) return;
+# 1) URL 쿼리에 f1이 없고 아직 localStorage 동기화를 안 했으면 1회 읽어 쿼리에 반영
+if not st.query_params.get("f1") and not st.session_state.get("_fti_ls_bootstrapped"):
+    st.session_state["_fti_ls_bootstrapped"] = True
+    st_html(
+        f"""
+        <script>
+        (function() {{
+            try {{
+                const raw =
+                    (window.parent && window.parent.localStorage && window.parent.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
+                    (window.localStorage && window.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
+                    "";
+                if (!raw) return;
+                const data = JSON.parse(raw);
+                if (!data || !data.f1) return;
 
-                    const pWin = window.parent || window;
-                    const url = new URL(pWin.location.href);
-                    let changed = false;
+                const pWin = window.parent || window;
+                const url = new URL(pWin.location.href);
+                let changed = false;
 
-                    if (data.f1 && url.searchParams.get("f1") !== String(data.f1)) {{
-                        url.searchParams.set("f1", String(data.f1));
+                if (data.f1 && url.searchParams.get("f1") !== String(data.f1)) {{
+                    url.searchParams.set("f1", String(data.f1));
+                    changed = true;
+                }}
+                if (data.f2 && url.searchParams.get("f2") !== String(data.f2)) {{
+                    url.searchParams.set("f2", String(data.f2));
+                    changed = true;
+                }}
+                if (data.f3 && url.searchParams.get("f3") !== String(data.f3)) {{
+                    url.searchParams.set("f3", String(data.f3));
+                    changed = true;
+                }}
+                if (Array.isArray(data.docs) && data.docs.length > 0) {{
+                    const joinedDocs = data.docs.join("||");
+                    if (url.searchParams.get("docs") !== joinedDocs) {{
+                        url.searchParams.set("docs", joinedDocs);
                         changed = true;
                     }}
-                    if (data.f2 && url.searchParams.get("f2") !== String(data.f2)) {{
-                        url.searchParams.set("f2", String(data.f2));
-                        changed = true;
-                    }}
-                    if (data.f3 && url.searchParams.get("f3") !== String(data.f3)) {{
-                        url.searchParams.set("f3", String(data.f3));
-                        changed = true;
-                    }}
-                    if (Array.isArray(data.docs) && data.docs.length > 0) {{
-                        const joinedDocs = data.docs.join("||");
-                        if (url.searchParams.get("docs") !== joinedDocs) {{
-                            url.searchParams.set("docs", joinedDocs);
-                            changed = true;
-                        }}
-                    }}
-                    if (changed) {{
-                        pWin.location.replace(url.toString());
-                    }}
-                }} catch (e) {{}}
-            }})();
-            </script>
-            """,
-            height=0,
-        )
+                }}
+                if (changed) {{
+                    pWin.location.replace(url.toString());
+                }}
+            }} catch (e) {{}}
+        }})();
+        </script>
+        """,
+        height=0,
+    )
 
-    # 2) 최초 1회: URL 쿼리(f1, f2, f3, docs)로부터 1~3차 폴더 및 세부 매뉴얼 세션 상태 복원
-    if not st.session_state.get("_fti_selection_restored"):
-        _q_f1 = str(st.query_params.get("f1", "") or "").strip()
-        _q_f2 = str(st.query_params.get("f2", "") or "").strip()
-        _q_f3 = str(st.query_params.get("f3", "") or "").strip()
-        _q_docs = str(st.query_params.get("docs", "") or "").strip()
+# 2) 최초 1회: URL 쿼리(f1, f2, f3, docs)로부터 1~3차 폴더 및 세부 매뉴얼 세션 상태 복원
+if not st.session_state.get("_fti_selection_restored"):
+    _q_f1 = str(st.query_params.get("f1", "") or "").strip()
+    _q_f2 = str(st.query_params.get("f2", "") or "").strip()
+    _q_f3 = str(st.query_params.get("f3", "") or "").strip()
+    _q_docs = str(st.query_params.get("docs", "") or "").strip()
 
-        if _q_f1 or _q_f2 or _q_f3 or _q_docs:
-            st.session_state["_fti_selection_restored"] = True
-            _prefix: list[str] = []
-            _pool = parsed_manuals
-            for _idx, _target in enumerate([_q_f1, _q_f2, _q_f3], start=1):
-                if not _target:
-                    break
-                _opts = sorted({
-                    m["levels"][_idx - 1]
-                    for m in _pool
-                    if len(m["levels"]) >= _idx and m["levels"][:_idx - 1] == _prefix
-                })
-                if _target in _opts:
-                    _k = f"folder_step_{_idx}_{'_'.join(_prefix) or 'root'}"
-                    st.session_state[_k] = _target
-                    _prefix.append(_target)
-                    _pool = [
-                        m for m in _pool
-                        if len(m["levels"]) >= _idx and m["levels"][_idx - 1] == _target
-                    ]
-                else:
-                    break
+    if _q_f1 or _q_f2 or _q_f3 or _q_docs:
+        st.session_state["_fti_selection_restored"] = True
+        _prefix: list[str] = []
+        _pool = parsed_manuals
+        for _idx, _target in enumerate([_q_f1, _q_f2, _q_f3], start=1):
+            if not _target:
+                break
+            _opts = sorted({
+                m["levels"][_idx - 1]
+                for m in _pool
+                if len(m["levels"]) >= _idx and m["levels"][:_idx - 1] == _prefix
+            })
+            if _target in _opts:
+                _k = f"folder_step_{_idx}_{'_'.join(_prefix) or 'root'}"
+                st.session_state[_k] = _target
+                _prefix.append(_target)
+                _pool = [
+                    m for m in _pool
+                    if len(m["levels"]) >= _idx and m["levels"][_idx - 1] == _target
+                ]
+            else:
+                break
 
-            if _q_docs:
-                _pool_names = {m["name"] for m in _pool}
-                _restored_docs = [x for x in _q_docs.split("||") if x and x in _pool_names]
-                if _restored_docs:
-                    st.session_state["fti_selected_pdfs"] = _restored_docs
-        elif st.session_state.get("_fti_ls_bootstrapped"):
-            st.session_state["_fti_selection_restored"] = True
+        if _q_docs:
+            _pool_names = {m["name"] for m in _pool}
+            _restored_docs = [x for x in _q_docs.split("||") if x and x in _pool_names]
+            if _restored_docs:
+                st.session_state["fti_selected_pdfs"] = _restored_docs
+    elif st.session_state.get("_fti_ls_bootstrapped"):
+        st.session_state["_fti_selection_restored"] = True
 
     current_pool = parsed_manuals
     chosen_folder_path: list[str] = []
