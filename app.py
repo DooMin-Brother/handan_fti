@@ -144,14 +144,6 @@ safe_html(
     height=4,
 )
 
-st.markdown(f"""
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{_fti_icon_b64}">
-<link rel="apple-touch-icon" href="data:image/svg+xml;base64,{_fti_icon_b64}">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="application-name" content="FTI">
-""", unsafe_allow_html=True)
-
 st.markdown("""
 <style>
 div:has(> iframe[height="0"]) {
