@@ -850,89 +850,47 @@ with st.sidebar:
 
     _FTI_STORAGE_KEY = "fti_manual_selection_v1"
 
-    # 최초 1회: URL 쿼리 또는 localStorage에서 저장된 f1, f2, f3, docs 복원
-    if not st.session_state.get("_fti_selection_restored"):
-        st.session_state["_fti_selection_restored"] = True
-
-        _saved_f1 = str(st.query_params.get("f1", "") or "").strip()
-        _saved_f2 = str(st.query_params.get("f2", "") or "").strip()
-        _saved_f3 = str(st.query_params.get("f3", "") or "").strip()
-        _saved_docs_raw = str(st.query_params.get("docs", "") or "").strip()
-
-        if not (_saved_f1 or _saved_f2 or _saved_f3 or _saved_docs_raw):
-            _ls_raw = st.session_state.get("_fti_ls_loaded_raw", "")
-            if _ls_raw:
-                try:
-                    _ls_obj = json.loads(_ls_raw)
-                    if isinstance(_ls_obj, dict):
-                        _saved_f1 = str(_ls_obj.get("f1", "") or "").strip()
-                        _saved_f2 = str(_ls_obj.get("f2", "") or "").strip()
-                        _saved_f3 = str(_ls_obj.get("f3", "") or "").strip()
-                        _ls_docs = _ls_obj.get("docs")
-                        if isinstance(_ls_docs, list):
-                            _saved_docs_raw = "||".join(str(x) for x in _ls_docs if x)
-                except Exception:
-                    pass
-
-        _restored_prefix: list[str] = []
-        _restored_pool = parsed_manuals
-        for _step_idx, _target_folder in enumerate([_saved_f1, _saved_f2, _saved_f3], start=1):
-            if not _target_folder:
-                break
-            _step_key = f"folder_step_{_step_idx}_{'_'.join(_restored_prefix) or 'root'}"
-            _avail = sorted({
-                m["levels"][_step_idx - 1]
-                for m in _restored_pool
-                if len(m["levels"]) >= _step_idx and m["levels"][:_step_idx - 1] == _restored_prefix
-            })
-            if _target_folder in _avail:
-                st.session_state[_step_key] = _target_folder
-                _restored_prefix.append(_target_folder)
-                _restored_pool = [
-                    m for m in _restored_pool
-                    if len(m["levels"]) >= _step_idx and m["levels"][_step_idx - 1] == _target_folder
-                ]
-            else:
-                break
-
-        if _saved_docs_raw:
-            _valid_pool_names = {m["name"] for m in _restored_pool}
-            _restored_docs = [
-                x for x in _saved_docs_raw.split("||")
-                if x and x in _valid_pool_names
-            ]
-            if _restored_docs:
-                st.session_state["fti_selected_pdfs"] = _restored_docs
-
-    # URL 쿼리가 비어 있을 때 브라우저 localStorage 값을 한 번 읽어와 세션에 반영
-    if not st.query_params.get("f1") and not st.session_state.get("_fti_ls_sync_done"):
+    # 1) URL 쿼리에 f1이 없고 아직 localStorage 동기화를 안 했으면 1회 읽어 쿼리에 반영
+    if not st.query_params.get("f1") and not st.session_state.get("_fti_ls_bootstrapped"):
+        st.session_state["_fti_ls_bootstrapped"] = True
         st_html(
             f"""
             <script>
             (function() {{
                 try {{
-                    let raw = "";
-                    if (window.parent && window.parent.localStorage) {{
-                        raw = window.parent.localStorage.getItem("{_FTI_STORAGE_KEY}") || "";
+                    const raw =
+                        (window.parent && window.parent.localStorage && window.parent.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
+                        (window.localStorage && window.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
+                        "";
+                    if (!raw) return;
+                    const data = JSON.parse(raw);
+                    if (!data || !data.f1) return;
+
+                    const pWin = window.parent || window;
+                    const url = new URL(pWin.location.href);
+                    let changed = false;
+
+                    if (data.f1 && url.searchParams.get("f1") !== String(data.f1)) {{
+                        url.searchParams.set("f1", String(data.f1));
+                        changed = true;
                     }}
-                    if (!raw && window.localStorage) {{
-                        raw = window.localStorage.getItem("{_FTI_STORAGE_KEY}") || "";
+                    if (data.f2 && url.searchParams.get("f2") !== String(data.f2)) {{
+                        url.searchParams.set("f2", String(data.f2));
+                        changed = true;
                     }}
-                    if (raw) {{
-                        const parsed = JSON.parse(raw);
-                        const params = new URLSearchParams(window.parent.location.search);
-                        let changed = false;
-                        if (parsed.f1 && !params.get("f1")) {{ params.set("f1", parsed.f1); changed = true; }}
-                        if (parsed.f2 && !params.get("f2")) {{ params.set("f2", parsed.f2); changed = true; }}
-                        if (parsed.f3 && !params.get("f3")) {{ params.set("f3", parsed.f3); changed = true; }}
-                        if (Array.isArray(parsed.docs) && parsed.docs.length && !params.get("docs")) {{
-                            params.set("docs", parsed.docs.join("||"));
+                    if (data.f3 && url.searchParams.get("f3") !== String(data.f3)) {{
+                        url.searchParams.set("f3", String(data.f3));
+                        changed = true;
+                    }}
+                    if (Array.isArray(data.docs) && data.docs.length > 0) {{
+                        const joinedDocs = data.docs.join("||");
+                        if (url.searchParams.get("docs") !== joinedDocs) {{
+                            url.searchParams.set("docs", joinedDocs);
                             changed = true;
                         }}
-                        if (changed) {{
-                            const nextUrl = window.parent.location.pathname + "?" + params.toString() + window.parent.location.hash;
-                            window.parent.location.replace(nextUrl);
-                        }}
+                    }}
+                    if (changed) {{
+                        pWin.location.replace(url.toString());
                     }}
                 }} catch (e) {{}}
             }})();
@@ -940,7 +898,44 @@ with st.sidebar:
             """,
             height=0,
         )
-        st.session_state["_fti_ls_sync_done"] = True
+
+    # 2) 최초 1회: URL 쿼리(f1, f2, f3, docs)로부터 1~3차 폴더 및 세부 매뉴얼 세션 상태 복원
+    if not st.session_state.get("_fti_selection_restored"):
+        _q_f1 = str(st.query_params.get("f1", "") or "").strip()
+        _q_f2 = str(st.query_params.get("f2", "") or "").strip()
+        _q_f3 = str(st.query_params.get("f3", "") or "").strip()
+        _q_docs = str(st.query_params.get("docs", "") or "").strip()
+
+        if _q_f1 or _q_f2 or _q_f3 or _q_docs:
+            st.session_state["_fti_selection_restored"] = True
+            _prefix: list[str] = []
+            _pool = parsed_manuals
+            for _idx, _target in enumerate([_q_f1, _q_f2, _q_f3], start=1):
+                if not _target:
+                    break
+                _opts = sorted({
+                    m["levels"][_idx - 1]
+                    for m in _pool
+                    if len(m["levels"]) >= _idx and m["levels"][:_idx - 1] == _prefix
+                })
+                if _target in _opts:
+                    _k = f"folder_step_{_idx}_{'_'.join(_prefix) or 'root'}"
+                    st.session_state[_k] = _target
+                    _prefix.append(_target)
+                    _pool = [
+                        m for m in _pool
+                        if len(m["levels"]) >= _idx and m["levels"][_idx - 1] == _target
+                    ]
+                else:
+                    break
+
+            if _q_docs:
+                _pool_names = {m["name"] for m in _pool}
+                _restored_docs = [x for x in _q_docs.split("||") if x and x in _pool_names]
+                if _restored_docs:
+                    st.session_state["fti_selected_pdfs"] = _restored_docs
+        elif st.session_state.get("_fti_ls_bootstrapped"):
+            st.session_state["_fti_selection_restored"] = True
 
     current_pool = parsed_manuals
     chosen_folder_path: list[str] = []
@@ -960,10 +955,11 @@ with st.sidebar:
             reached_leaf_folder = True
             break
 
+        step_key = f"folder_step_{step_num}_{'_'.join(chosen_folder_path) or 'root'}"
         selected_step_folder = st.selectbox(
             f"{step_num}차 선택 (폴더)",
             options=["전체"] + folder_options,
-            key=f"folder_step_{step_num}_{'_'.join(chosen_folder_path) or 'root'}",
+            key=step_key,
             help=f"{step_num}차 폴더를 선택합니다. 하위 폴더가 없으면 다음 차수는 표시되지 않습니다."
         )
 
@@ -1037,7 +1033,7 @@ with st.sidebar:
             (function() {{
                 try {{
                     const raw = JSON.stringify({_payload});
-                    window.localStorage.setItem("{_FTI_STORAGE_KEY}", raw);
+                    if (window.localStorage) window.localStorage.setItem("{_FTI_STORAGE_KEY}", raw);
                     if (window.parent && window.parent.localStorage) {{
                         window.parent.localStorage.setItem("{_FTI_STORAGE_KEY}", raw);
                     }}
