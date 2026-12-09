@@ -1616,7 +1616,7 @@ raw_prompt = st.chat_input(
 )
 
 def scroll_to_message(msg_index):
-    """모바일 브라우저에서 새 질문이 화면 상단에 바로 오도록 정렬"""
+    """답변 생성 직후 즉시 이동하고, 음성 시작/오디오 변화 시에도 위치가 어긋나지 않게 고정"""
     import time
     nonce = time.time_ns()
     safe_html(f"""
@@ -1627,7 +1627,7 @@ def scroll_to_message(msg_index):
         const doc = pWin.document;
         if (!doc) return;
 
-        function alignLatestQuestion() {{
+        function jumpToTarget() {{
             const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
             const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
             const target = anchors.length
@@ -1635,12 +1635,13 @@ def scroll_to_message(msg_index):
                 : messages[{msg_index}];
             if (!target) return;
 
+            const offset = 56;
+            const rect = target.getBoundingClientRect();
+
             try {{
                 target.scrollIntoView({{ block: 'start', behavior: 'instant' }});
             }} catch (e) {{}}
 
-            const rect = target.getBoundingClientRect();
-            const offset = 56;
             const scrollers = [
                 doc.querySelector('[data-testid="stMain"]'),
                 doc.querySelector('[data-testid="stAppViewContainer"]'),
@@ -1668,9 +1669,13 @@ def scroll_to_message(msg_index):
             }} catch (e) {{}}
         }}
 
-        [100, 400, 900, 1500].forEach((ms) => {{
-            setTimeout(alignLatestQuestion, ms);
+        // 답변 렌더링 직후 즉시 맞추고, 오디오/레이아웃 안정화 구간에서도 보정
+        [30, 180, 500, 1000].forEach((ms) => {{
+            setTimeout(jumpToTarget, ms);
         }});
+
+        // 음성 시작/정지 동작 시에도 위치가 틀어지면 바로 복귀
+        pWin._ftiJumpToLatestMessage = jumpToTarget;
     }})();
     </script>
     """, height=0)
