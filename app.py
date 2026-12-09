@@ -1459,6 +1459,51 @@ back_guard_html = """
 """
 safe_html(back_guard_html, height=0)
 
+scroll_top_on_question_html = """
+<script>
+(function() {
+    const doc = window.parent ? window.parent.document : document;
+    if (!doc) return;
+
+    function scrollLatestQuestionToTop() {
+        try {
+            const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
+            if (!messages || messages.length === 0) return;
+
+            let targetMsg = null;
+            for (let i = messages.length - 1; i >= 0; i--) {
+                const el = messages[i];
+                const isUser = el.querySelector('[data-testid="stChatMessageAvatarUser"]') !== null;
+                if (isUser) {
+                    targetMsg = el;
+                    break;
+                }
+            }
+            if (!targetMsg) return;
+
+            targetMsg.style.scrollMarginTop = '64px';
+            targetMsg.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch (e) {}
+    }
+
+    if (!window.parent._ftiQuestionScrollObserver) {
+        let scrollTimer = null;
+        window.parent._ftiQuestionScrollObserver = new MutationObserver(() => {
+            clearTimeout(scrollTimer);
+            scrollTimer = setTimeout(scrollLatestQuestionToTop, 180);
+        });
+        window.parent._ftiQuestionScrollObserver.observe(doc.body, {
+            childList: true,
+            subtree: true
+        });
+    }
+
+    setTimeout(scrollLatestQuestionToTop, 150);
+})();
+</script>
+"""
+safe_html(scroll_top_on_question_html, height=0)
+
 # ---------------------------------------------------------
 # [4] 질문 처리, FTI 대답 생성 및 음성 출력
 # ---------------------------------------------------------
