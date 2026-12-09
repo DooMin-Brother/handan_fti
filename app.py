@@ -1616,7 +1616,7 @@ raw_prompt = st.chat_input(
 )
 
 def scroll_to_message(msg_index):
-    """모바일/PC에서 TTS 오디오 삽입 후에도 질문이 상단에 오도록 고정"""
+    """모바일 브라우저에서 새 질문이 화면 상단에 바로 오도록 정렬"""
     import time
     nonce = time.time_ns()
     safe_html(f"""
@@ -1627,13 +1627,7 @@ def scroll_to_message(msg_index):
         const doc = pWin.document;
         if (!doc) return;
 
-        let userTouched = false;
-        const stopAuto = () => {{ userTouched = true; }};
-        pWin.addEventListener('touchmove', stopAuto, {{ passive: true, capture: true }});
-        pWin.addEventListener('wheel', stopAuto, {{ passive: true, capture: true }});
-
-        function pinQuestionTop() {{
-            if (userTouched) return;
+        function alignLatestQuestion() {{
             const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
             const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
             const target = anchors.length
@@ -1641,9 +1635,12 @@ def scroll_to_message(msg_index):
                 : messages[{msg_index}];
             if (!target) return;
 
-            const offset = 58;
-            const rect = target.getBoundingClientRect();
+            try {{
+                target.scrollIntoView({{ block: 'start', behavior: 'instant' }});
+            }} catch (e) {{}}
 
+            const rect = target.getBoundingClientRect();
+            const offset = 56;
             const scrollers = [
                 doc.querySelector('[data-testid="stMain"]'),
                 doc.querySelector('[data-testid="stAppViewContainer"]'),
@@ -1659,7 +1656,7 @@ def scroll_to_message(msg_index):
                     const delta = (el === doc.body || el === doc.documentElement || el === doc.scrollingElement)
                         ? rect.top - offset
                         : (rect.top - elRect.top) - offset;
-                    if (Math.abs(delta) > 3) {{
+                    if (Math.abs(delta) > 2) {{
                         el.scrollTop = Math.max(0, el.scrollTop + delta);
                     }}
                 }} catch (e) {{}}
@@ -1671,9 +1668,8 @@ def scroll_to_message(msg_index):
             }} catch (e) {{}}
         }}
 
-        // TTS 오디오 iframe이 로드·재생되며 하단으로 끄는 시점까지 2.5초 동안 상단 유지
-        [50, 200, 500, 900, 1400, 2000, 2600].forEach((ms) => {{
-            setTimeout(pinQuestionTop, ms);
+        [100, 400, 900, 1500].forEach((ms) => {{
+            setTimeout(alignLatestQuestion, ms);
         }});
     }})();
     </script>
