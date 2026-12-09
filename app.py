@@ -384,143 +384,6 @@ with st.sidebar:
     """
     safe_html(stt_html, height=225)
 
-    st.markdown("### 🖥️ PLC 툴 화면 공유")
-    screen_share_html = """
-    <div style="display:flex; flex-direction:column; gap:8px; font-family:sans-serif;">
-        <button id="btnShare" style="padding:8px; background:#2563eb; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold;">
-            🖥️ PLC 툴 화면 공유 시작
-        </button>
-        <button id="btnCapture" disabled style="padding:8px; background:#10b981; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold; opacity:0.5;">
-            📸 공유 화면 채팅창에 첨부 (F2)
-        </button>
-        <div id="shareStatus" style="font-size:12px; color:#555;">상태: 공유 꺼짐</div>
-    </div>
-
-    <script>
-    const pWin = window.parent;
-    const pDoc = pWin.document;
-    const btnShare = document.getElementById('btnShare');
-    const btnCapture = document.getElementById('btnCapture');
-    const statusEl = document.getElementById('shareStatus');
-
-    function updateUI() {
-        const isSharing = pWin._ftiStream && pWin._ftiStream.active;
-        if (isSharing) {
-            btnShare.textContent = "⏹️ 화면 공유 중지";
-            btnShare.style.background = "#dc2626";
-            btnCapture.disabled = false;
-            btnCapture.style.opacity = "1";
-            statusEl.textContent = "상태: 🟢 PLC 툴 공유 중 (F2로 즉시 첨부)";
-        } else {
-            btnShare.textContent = "🖥️ PLC 툴 화면 공유 시작";
-            btnShare.style.background = "#2563eb";
-            btnCapture.disabled = true;
-            btnCapture.style.opacity = "0.5";
-            statusEl.textContent = "상태: 공유 꺼짐";
-        }
-    }
-
-    btnShare.onclick = async () => {
-        if (pWin._ftiStream && pWin._ftiStream.active) {
-            pWin._ftiStream.getTracks().forEach(t => t.stop());
-            pWin._ftiStream = null;
-            pWin._ftiVideo = null;
-            updateUI();
-            return;
-        }
-        try {
-            const stream = await pWin.navigator.mediaDevices.getDisplayMedia({
-                video: { cursor: "always" },
-                audio: false
-            });
-            const video = pDoc.createElement('video');
-            video.srcObject = stream;
-            video.muted = true;
-            await video.play();
-
-            pWin._ftiStream = stream;
-            pWin._ftiVideo = video;
-
-            stream.getVideoTracks()[0].onended = () => {
-                pWin._ftiStream = null;
-                pWin._ftiVideo = null;
-                updateUI();
-            };
-            updateUI();
-        } catch (err) {
-            statusEl.textContent = "공유가 취소되었습니다.";
-        }
-    };
-
-    function captureToChat() {
-        if (!pWin._ftiVideo || !pWin._ftiStream || !pWin._ftiStream.active) {
-            statusEl.textContent = "⚠️ 먼저 '화면 공유 시작'을 눌러주세요.";
-            return;
-        }
-
-        const video = pWin._ftiVideo;
-        const canvas = pDoc.createElement('canvas');
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-        const bstr = atob(dataUrl.split(',')[1]);
-        const u8arr = new Uint8Array(bstr.length);
-        for (let i = 0; i < bstr.length; i++) u8arr[i] = bstr.charCodeAt(i);
-
-        const file = new File([u8arr], `plc_screen_${Date.now()}.jpg`, { type: 'image/jpeg' });
-        const dropzone = pDoc.querySelector('[data-testid="stFileUploaderDropzone"]');
-        const fileInput = pDoc.querySelector('[data-testid="stFileUploaderDropzoneInput"]');
-        const timeStr = new Date().toLocaleTimeString('ko-KR');
-
-        if (dropzone) {
-            const dt = new DataTransfer();
-            dt.items.add(file);
-            const dropEvent = new DragEvent('drop', {
-                bubbles: true,
-                cancelable: true,
-                dataTransfer: dt
-            });
-            dropzone.dispatchEvent(dropEvent);
-            statusEl.textContent = `✅ 누적 첨부 완료 (${timeStr})`;
-        } else if (fileInput) {
-            const dt = new DataTransfer();
-            if (fileInput.files) {
-                for (let i = 0; i < fileInput.files.length; i++) {
-                    dt.items.add(fileInput.files[i]);
-                }
-            }
-            dt.items.add(file);
-            fileInput.files = dt.files;
-            fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-            statusEl.textContent = `✅ 누적 첨부 완료 (${timeStr})`;
-        } else {
-            statusEl.textContent = "⚠️ 파일 업로더를 찾지 못했습니다.";
-        }
-    }
-
-    btnCapture.onclick = captureToChat;
-
-    const handleF2 = (e) => {
-        if (e.key === 'F2' && pWin._ftiStream && pWin._ftiStream.active) {
-            e.preventDefault();
-            captureToChat();
-        }
-    };
-    if (pWin._ftiCaptureKeyHandler) {
-        pDoc.removeEventListener('keydown', pWin._ftiCaptureKeyHandler, true);
-    }
-    pWin._ftiCaptureKeyHandler = handleF2;
-    pDoc.addEventListener('keydown', handleF2, true);
-    document.addEventListener('keydown', handleF2, true);
-
-    updateUI();
-    </script>
-    """
-    safe_html(screen_share_html, height=130)
-    st.markdown("---")
-
 # ---------------------------------------------------------
 # [0] 구글 드라이브 연동 함수 (Service Account)
 # ---------------------------------------------------------
@@ -1055,6 +918,143 @@ with st.sidebar:
                 get_drive_pdfs.clear()
                 st.toast("매뉴얼 목록 캐시를 초기화했습니다. 다시 불러옵니다.", icon="🔄")
             st.rerun()
+
+    st.markdown("---")
+    st.markdown("### 🖥️ PLC 툴 화면 공유")
+    screen_share_html = """
+    <div style="display:flex; flex-direction:column; gap:8px; font-family:sans-serif;">
+        <button id="btnShare" style="padding:8px; background:#2563eb; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold;">
+            🖥️ PLC 툴 화면 공유 시작
+        </button>
+        <button id="btnCapture" disabled style="padding:8px; background:#10b981; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold; opacity:0.5;">
+            📸 공유 화면 채팅창에 첨부 (F2)
+        </button>
+        <div id="shareStatus" style="font-size:12px; color:#555;">상태: 공유 꺼짐</div>
+    </div>
+
+    <script>
+    const pWin = window.parent;
+    const pDoc = pWin.document;
+    const btnShare = document.getElementById('btnShare');
+    const btnCapture = document.getElementById('btnCapture');
+    const statusEl = document.getElementById('shareStatus');
+
+    function updateUI() {
+        const isSharing = pWin._ftiStream && pWin._ftiStream.active;
+        if (isSharing) {
+            btnShare.textContent = "⏹️ 화면 공유 중지";
+            btnShare.style.background = "#dc2626";
+            btnCapture.disabled = false;
+            btnCapture.style.opacity = "1";
+            statusEl.textContent = "상태: 🟢 PLC 툴 공유 중 (F2로 즉시 첨부)";
+        } else {
+            btnShare.textContent = "🖥️ PLC 툴 화면 공유 시작";
+            btnShare.style.background = "#2563eb";
+            btnCapture.disabled = true;
+            btnCapture.style.opacity = "0.5";
+            statusEl.textContent = "상태: 공유 꺼짐";
+        }
+    }
+
+    btnShare.onclick = async () => {
+        if (pWin._ftiStream && pWin._ftiStream.active) {
+            pWin._ftiStream.getTracks().forEach(t => t.stop());
+            pWin._ftiStream = null;
+            pWin._ftiVideo = null;
+            updateUI();
+            return;
+        }
+        try {
+            const stream = await pWin.navigator.mediaDevices.getDisplayMedia({
+                video: { cursor: "always" },
+                audio: false
+            });
+            const video = pDoc.createElement('video');
+            video.srcObject = stream;
+            video.muted = true;
+            await video.play();
+
+            pWin._ftiStream = stream;
+            pWin._ftiVideo = video;
+
+            stream.getVideoTracks()[0].onended = () => {
+                pWin._ftiStream = null;
+                pWin._ftiVideo = null;
+                updateUI();
+            };
+            updateUI();
+        } catch (err) {
+            statusEl.textContent = "공유가 취소되었습니다.";
+        }
+    };
+
+    function captureToChat() {
+        if (!pWin._ftiVideo || !pWin._ftiStream || !pWin._ftiStream.active) {
+            statusEl.textContent = "⚠️ 먼저 '화면 공유 시작'을 눌러주세요.";
+            return;
+        }
+
+        const video = pWin._ftiVideo;
+        const canvas = pDoc.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        const bstr = atob(dataUrl.split(',')[1]);
+        const u8arr = new Uint8Array(bstr.length);
+        for (let i = 0; i < bstr.length; i++) u8arr[i] = bstr.charCodeAt(i);
+
+        const file = new File([u8arr], `plc_screen_${Date.now()}.jpg`, { type: 'image/jpeg' });
+        const dropzone = pDoc.querySelector('[data-testid="stFileUploaderDropzone"]');
+        const fileInput = pDoc.querySelector('[data-testid="stFileUploaderDropzoneInput"]');
+        const timeStr = new Date().toLocaleTimeString('ko-KR');
+
+        if (dropzone) {
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            const dropEvent = new DragEvent('drop', {
+                bubbles: true,
+                cancelable: true,
+                dataTransfer: dt
+            });
+            dropzone.dispatchEvent(dropEvent);
+            statusEl.textContent = `✅ 누적 첨부 완료 (${timeStr})`;
+        } else if (fileInput) {
+            const dt = new DataTransfer();
+            if (fileInput.files) {
+                for (let i = 0; i < fileInput.files.length; i++) {
+                    dt.items.add(fileInput.files[i]);
+                }
+            }
+            dt.items.add(file);
+            fileInput.files = dt.files;
+            fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+            statusEl.textContent = `✅ 누적 첨부 완료 (${timeStr})`;
+        } else {
+            statusEl.textContent = "⚠️ 파일 업로더를 찾지 못했습니다.";
+        }
+    }
+
+    btnCapture.onclick = captureToChat;
+
+    const handleF2 = (e) => {
+        if (e.key === 'F2' && pWin._ftiStream && pWin._ftiStream.active) {
+            e.preventDefault();
+            captureToChat();
+        }
+    };
+    if (pWin._ftiCaptureKeyHandler) {
+        pDoc.removeEventListener('keydown', pWin._ftiCaptureKeyHandler, true);
+    }
+    pWin._ftiCaptureKeyHandler = handleF2;
+    pDoc.addEventListener('keydown', handleF2, true);
+    document.addEventListener('keydown', handleF2, true);
+
+    updateUI();
+    </script>
+    """
+    safe_html(screen_share_html, height=130)
 
 def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
     import time
