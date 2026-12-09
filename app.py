@@ -10,6 +10,7 @@ import urllib.error
 import fitz  # PyMuPDF
 import streamlit as st
 import streamlit.components.v1 as components
+from streamlit.components.v1 import html as st_html
 from auth_otp import render_login_gate
 from tts_engine import speak_answer_fast
 
@@ -767,7 +768,7 @@ def extract_relevant_pdf_slice(prompt, target_pdfs, pdf_id_map, max_pages=6, sto
             try:
                 out_doc.close()
             except Exception:
-                pass    
+                pass
 
 # 구글 드라이브 우선 로드 (실패 시 로컬 폴더 폴백)
 drive_mode = False
@@ -897,23 +898,21 @@ with st.sidebar:
 
     candidate_pdfs = [m["name"] for m in current_pool]
 
-from streamlit.components.v1 import html as st_html
+    _FTI_STORAGE_KEY = "fti_manual_selection_v1"
 
-_FTI_STORAGE_KEY = "fti_manual_selection_v1"
-
-_f1 = str(chosen_folder_path[0]).strip() if len(chosen_folder_path) > 0 else ""
-_f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
-_f3 = str(chosen_folder_path[2]).strip() if len(chosen_folder_path) > 2 else ""
+    _f1 = str(chosen_folder_path[0]).strip() if len(chosen_folder_path) > 0 else ""
+    _f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
+    _f3 = str(chosen_folder_path[2]).strip() if len(chosen_folder_path) > 2 else ""
 
     # 최초 1회만 URL 쿼리의 docs 값을 세션에 반영 (candidate_pdfs가 있을 때만)
-if candidate_pdfs and not st.session_state.get("_fti_docs_restored"):
-    _qp_docs = [
-        x for x in str(st.query_params.get("docs", "") or "").split("||")
-        if x and x in candidate_pdfs
-    ]
-    st.session_state["_fti_docs_restored"] = True
-    if _qp_docs:
-        st.session_state["fti_selected_pdfs"] = _qp_docs
+    if candidate_pdfs and not st.session_state.get("_fti_docs_restored"):
+        _qp_docs = [
+            x for x in str(st.query_params.get("docs", "") or "").split("||")
+            if x and x in candidate_pdfs
+        ]
+        st.session_state["_fti_docs_restored"] = True
+        if _qp_docs:
+            st.session_state["fti_selected_pdfs"] = _qp_docs
 
     final_folder_label = " > ".join(chosen_folder_path) if chosen_folder_path else "전체 폴더"
     leaf_badge = " · 마지막 폴더" if reached_leaf_folder else ""
