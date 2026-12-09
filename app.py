@@ -64,7 +64,7 @@ div:has(> iframe[height="0"]) {
     overflow-anchor: none !important;
 }
 [data-testid="stMainBlockContainer"] {
-    padding-bottom: 48px !important;
+    padding-bottom: 64px !important;
 }
 /* 사이드바 섹션·구분선 간격 축소 */
 section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
@@ -1242,7 +1242,6 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
     chosen_path = st.session_state.get("chosen_folder_path") or []
     folder_label = " > ".join(str(x).strip() for x in chosen_path if str(x).strip())
 
-    # ▼ 추가: 제조사·폴더 기준 고정 및 교차 오염 방지 원칙 ▼
     if folder_label:
         system_instruction += (
             "\n[제조사·폴더 기준 고정 및 교차 오염 방지]\n"
@@ -1284,13 +1283,12 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
                 lv = m.get("levels")
                 if not lv:
                     raw = m.get("path") or m.get("name") or ""
-                    parts = [p.strip() for p in str(raw).split("/") if p.strip()]
-                    lv = parts[:-1] if parts and parts[-1].lower().endswith(".pdf") else parts
+                    parts_p = [p.strip() for p in str(raw).split("/") if p.strip()]
+                    lv = parts_p[:-1] if parts_p and parts_p[-1].lower().endswith(".pdf") else parts_p
                 if tuple(lv[:depth_len]) == prefix:
                     matched.append(m["name"])
             return matched if matched else list(candidate_pdfs or [])
 
-        # 직전 대화 맥락(질문/답변 일부)을 프롬프트에 붙여 후속 이어받기 강화
         prev_msgs = st.session_state.get("messages") or []
         if len(prev_msgs) >= 2:
             last_user = prev_msgs[-2].get("content", "")[:200]
@@ -1312,7 +1310,6 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
             )
         )
 
-        # 폴더 차수와 무관하게 직전 참조 매뉴얼을 최우선으로 확인
         if is_followup and last_ref_pdfs:
             matched_last = [p for p in last_ref_pdfs if p in pdf_id_map]
             if matched_last:
@@ -1376,7 +1373,6 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
             file_bytes = f.getvalue()
             fname_lower = f.name.lower()
             if fname_lower.endswith((".csv", ".txt", ".xml", ".st")):
-                # GX Works CSV(CP949/UTF-16) 및 일반 UTF-8 텍스트 자동 디코딩
                 decoded_text = None
                 for enc in ("utf-8-sig", "cp949", "utf-16", "euc-kr"):
                     try:
@@ -1451,14 +1447,61 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
         return f"❌ 통신 중 오류가 발생했습니다: {str(e)}"
 
 # ---------------------------------------------------------
-# [3] 이전 대화 기록 화면 출력
+# [2] 뒤로가기 가드 + 후입 우위(최신순) 대화 렌더러
 # ---------------------------------------------------------
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+def _render_assistant_content(content: str):
+    lines = content.splitlines()
+    footer_lines = [
+        ln for ln in lines
+        if any(k in ln for k in ("원문 PDF 발췌 참조", "매뉴얼 내 일치 페이지 없음", "파일선택", "AI응답", "⏱"))
+    ]
+    body_lines = [
+        ln for ln in lines
+        if ln not in footer_lines and ln.strip() != "---"
+    ]
+    clean_body = "\n".join(body_lines).strip()
+    header_meta = "<br>".join(
+        x.strip().replace("`", "") for x in footer_lines if x.strip()
+    )
+    if header_meta:
+        st.markdown(
+            f'<div class="fti-top-head">📌 {header_meta}</div>',
+            unsafe_allow_html=True,
+        )
+    st.markdown(clean_body if clean_body else content)
+
+def render_chat_board(container, skip_latest_pair: bool = False):
+    """선입 하위 · 후입 우위: 최신 질문·답변 세트를 맨 위에, 이전 내용은 아래로 배치"""
+    msgs = st.session_state.get("messages", [])
+    if not msgs:
+        return
+
+    pairs = []
+    i = 0
+    while i < len(msgs):
+        u_msg = msgs[i]
+        a_msg = msgs[i + 1] if (i + 1 < len(msgs) and msgs[i + 1]["role"] == "assistant") else None
+        pairs.append((u_msg, a_msg))
+        i += 2 if a_msg else 1
+
+    if skip_latest_pair and pairs:
+        pairs = pairs[:-1]
+
+    if not pairs:
+        return
+
+    with container:
+        for idx, (u_msg, a_msg) in enumerate(reversed(pairs)):
+            with st.chat_message("user"):
+                st.markdown(u_msg["content"])
+            if a_msg:
+                with st.chat_message("assistant"):
+                    _render_assistant_content(a_msg["content"])
+            if idx < len(pairs) - 1:
+                st.markdown("---")
 
 back_guard_html = """
 <script>
@@ -1593,88 +1636,14 @@ back_guard_html = """
 """
 safe_html(back_guard_html, height=0)
 
-scroll_top_on_question_html = """
-<script>
-(function() {
-    const win = window.parent || window;
-    if (win && win._ftiQuestionScrollObserver) {
-        try { win._ftiQuestionScrollObserver.disconnect(); } catch (e) {}
-        win._ftiQuestionScrollObserver = null;
-    }
-})();
-</script>
-"""
-safe_html(scroll_top_on_question_html, height=0)
-
 # ---------------------------------------------------------
-# [4] 질문 처리, FTI 대답 생성 및 음성 출력
+# [3] 질문 입력, 최신 응답 최상단 표시 및 이전 내용 하단 배치
 # ---------------------------------------------------------
 raw_prompt = st.chat_input(
     "질문을 입력하거나 파일(PDF/CSV/ST/이미지) 드래그 / 캡처 붙여넣기(Ctrl+V) / 음성(`) 질문하세요...",
     accept_file="multiple",
     file_type=["png", "jpg", "jpeg", "webp", "mp4", "mov", "webm", "mp3", "wav", "m4a", "pdf", "csv", "txt", "xml", "st"]
 )
-
-def scroll_to_message(msg_index):
-    """맨 뒤로 튕기는 과정을 최소화하고 질문·답변 시작 위치가 바로 상단에 오도록 즉시 정렬"""
-    import time
-    nonce = time.time_ns()
-    safe_html(f"""
-    <script>
-    // nonce: {nonce}
-    (function() {{
-        const pWin = window.parent || window;
-        const doc = pWin.document;
-        if (!doc) return;
-
-        function snapToQuestionTop() {{
-            const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
-            const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
-            const target = anchors.length
-                ? (anchors[anchors.length - 1].closest('[data-testid="stChatMessage"]') || anchors[anchors.length - 1])
-                : messages[{msg_index}];
-            if (!target) return;
-
-            const offset = 56;
-            const rect = target.getBoundingClientRect();
-
-            const scrollers = [
-                doc.querySelector('[data-testid="stMain"]'),
-                doc.querySelector('[data-testid="stAppViewContainer"]'),
-                doc.scrollingElement,
-                doc.documentElement,
-                doc.body
-            ].filter(Boolean);
-
-            for (const el of scrollers) {{
-                try {{
-                    if (el.scrollHeight <= el.clientHeight + 2) continue;
-                    const elRect = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ top: 0 }};
-                    const delta = (el === doc.body || el === doc.documentElement || el === doc.scrollingElement)
-                        ? rect.top - offset
-                        : (rect.top - elRect.top) - offset;
-                    if (Math.abs(delta) > 1) {{
-                        el.scrollTop = Math.max(0, el.scrollTop + delta);
-                    }}
-                }} catch (e) {{}}
-            }}
-
-            try {{
-                const winTop = (pWin.scrollY || pWin.pageYOffset || 0) + rect.top - offset;
-                pWin.scrollTo({{ top: Math.max(0, winTop), behavior: 'instant' }});
-            }} catch (e) {{}}
-        }}
-
-        snapToQuestionTop();
-        requestAnimationFrame(snapToQuestionTop);
-        [20, 80, 220, 500].forEach((ms) => {{
-            setTimeout(snapToQuestionTop, ms);
-        }});
-
-        pWin._ftiJumpToLatestMessage = snapToQuestionTop;
-    }})();
-    </script>
-    """, height=0)
 
 def render_file_badge(file_obj):
     """첨부 파일 미리보기(이미지 썸네일 / 문서 카드)"""
@@ -1699,6 +1668,9 @@ def render_file_badge(file_obj):
             """,
             unsafe_allow_html=True
         )
+
+latest_turn_area = st.container()
+older_history_area = st.container()
 
 if raw_prompt:
     user_input = raw_prompt.text or ""
@@ -1736,47 +1708,32 @@ if raw_prompt:
     </script>
     """, height=0)
 
-    with st.chat_message("user"):
-        if active_file:
-            for f in active_file:
-                render_file_badge(f)
-        st.markdown(corrected_input)
-        st.markdown('<div id="fti-latest-user-anchor" style="scroll-margin-top: 72px;"></div>', unsafe_allow_html=True)
+    with latest_turn_area:
+        with st.chat_message("user"):
+            if active_file:
+                for f in active_file:
+                    render_file_badge(f)
+            st.markdown(corrected_input)
 
-    spinner_msg = f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..." if active_file else "FTI가 대답을 찾고 있습니다..."
-    with st.chat_message("assistant"):
-        with st.spinner(spinner_msg):
-            answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
+        spinner_msg = f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..." if active_file else "FTI가 대답을 찾고 있습니다..."
+        with st.chat_message("assistant"):
+            with st.spinner(spinner_msg):
+                answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
 
-        lines = answer_text.splitlines()
-        footer_lines = [
-            ln for ln in lines
-            if any(k in ln for k in ("원문 PDF 발췌 참조", "매뉴얼 내 일치 페이지 없음", "파일선택", "AI응답", "⏱"))
-        ]
-        body_lines = [
-            ln for ln in lines
-            if ln not in footer_lines and ln.strip() != "---"
-        ]
-        clean_body = "\n".join(body_lines).strip()
-        header_meta = "<br>".join(
-            x.strip().replace("`", "") for x in footer_lines if x.strip()
-        )
+            _render_assistant_content(answer_text)
+            st.session_state.messages.append({"role": "assistant", "content": answer_text})
 
-        if header_meta:
-            st.markdown(
-                f'<div class="fti-top-head">📌 {header_meta}</div>',
-                unsafe_allow_html=True,
-            )
+            if is_voice_query:
+                next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
+                st.session_state["voice_turn_id"] = next_turn
+                voice_signature = f"{next_turn}::{hash(answer_text)}"
+                if st.session_state.get("last_spoken_signature") != voice_signature:
+                    st.session_state["last_spoken_signature"] = voice_signature
+                    speak_answer_fast(answer_text)
 
-        st.markdown(clean_body if clean_body else answer_text)
-        st.session_state.messages.append({"role": "assistant", "content": answer_text})
+        if len(st.session_state.messages) >= 4:
+            st.markdown("---")
 
-        if is_voice_query:
-            next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
-            st.session_state["voice_turn_id"] = next_turn
-            voice_signature = f"{next_turn}::{hash(answer_text)}"
-            if st.session_state.get("last_spoken_signature") != voice_signature:
-                st.session_state["last_spoken_signature"] = voice_signature
-                speak_answer_fast(answer_text)
-
-        scroll_to_message(len(st.session_state.messages) - 1)
+    render_chat_board(older_history_area, skip_latest_pair=True)
+else:
+    render_chat_board(older_history_area, skip_latest_pair=False)
