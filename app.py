@@ -1690,50 +1690,7 @@ if raw_prompt:
     file_label = f"📎 **첨부 파일 ({len(active_file)}개):** {file_names}\n\n" if active_file else ""
     st.session_state.messages.append({"role": "user", "content": file_label + corrected_input})
 
-    safe_html("""
-    <script>
-    (function() {
-        const p = window.parent;
-        if (!p) return;
-        try {
-            if (p._ftiCurrentAudio) {
-                p._ftiCurrentAudio.pause();
-                p._ftiCurrentAudio = null;
-            }
-            if (p.speechSynthesis) {
-                p.speechSynthesis.cancel();
-            }
-        } catch (e) {}
-    })();
-    </script>
-    """, height=0)
-
-    with latest_turn_area:
-        st.markdown('<div id="fti-top-anchor" style="scroll-margin-top: 20px;"></div>', unsafe_allow_html=True)
-        with st.chat_message("user"):
-            if active_file:
-                for f in active_file:
-                    render_file_badge(f)
-            st.markdown(corrected_input)
-
-        spinner_msg = f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..." if active_file else "FTI가 대답을 찾고 있습니다..."
-        with st.chat_message("assistant"):
-            with st.spinner(spinner_msg):
-                answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
-
-            _render_assistant_content(answer_text)
-            st.session_state.messages.append({"role": "assistant", "content": answer_text})
-
-            if is_voice_query:
-                next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
-                st.session_state["voice_turn_id"] = next_turn
-                voice_signature = f"{next_turn}::{hash(answer_text)}"
-                if st.session_state.get("last_spoken_signature") != voice_signature:
-                    st.session_state["last_spoken_signature"] = voice_signature
-                    speak_answer_fast(answer_text)
-
-            # 문자·음성 출력 후 질문과 답변 맨 앞이 화면 상단에 오도록 고정
-            # 응답 완료 후 질문·답변 맨 앞이 화면 상단에 오도록 고정
+    # 응답(약 5~10초) 동안 뒷부분으로 밀려도 질문·답변 맨 앞이 상단에 오도록 고정
             safe_html("""
             <script>
             (function() {
@@ -1777,7 +1734,9 @@ if raw_prompt:
 
                 goLatestTop();
                 requestAnimationFrame(goLatestTop);
-                [100, 350, 800, 1500].forEach((ms) => setTimeout(goLatestTop, ms));
+                [100, 400, 900, 1600, 2600, 4000, 6000, 8000].forEach((ms) => {
+                    setTimeout(goLatestTop, ms);
+                });
             })();
             </script>
             """, height=4)
