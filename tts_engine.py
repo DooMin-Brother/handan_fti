@@ -167,37 +167,62 @@ def synthesize_edge_mp3(text: str, voice: str = "ko-KR-SunHiNeural", rate: str =
 
 
 def speak_answer_fast(answer_text: str, voice: str = "ko-KR-SunHiNeural", rate: str = "+15%", volume: str = "+20%"):
+    import time
+
     clean_txt = normalize_for_tts(answer_text)
     chunks = split_sentences_for_tts(clean_txt)
     if not chunks:
         return
 
-    all_mp3: list[bytes] = []
-    max_workers = min(4, len(chunks))
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = [
-            executor.submit(synthesize_edge_mp3, chunk, voice, rate, volume)
-            for chunk in chunks
-        ]
-        for idx, fut in enumerate(futures):
-            try:
-                mp3_bytes = fut.result()
-                if mp3_bytes:
-                    all_mp3.append(mp3_bytes)
-                else:
-                    print(f"[TTS chunk {idx} empty mp3]")
-            except Exception as e:
-                print(f"[TTS chunk {idx} synth error]: {e}")
+    play_token = f"{int(time.time() * 1000)}_{os.getpid()}_{abs(hash(answer_text)) % 100000}"
 
-    print(f"[TTS] chunks={len(chunks)}, synthesized={len(all_mp3)}")
-    play_queued_mp3_chunks(all_mp3, fallback_text=clean_txt, append=False)
+    # 1. 첫 청크만 먼저 합성해 즉시 재생 시작
+    first_mp3 = synthesize_edge_mp3(chunks[0], voice, rate, volume)
+    if first_mp3:
+        play_queued_mp3_chunks(
+            [first_mp3],
+            fallback_text=clean_txt,
+            append=False,
+            token=play_token,
+        )
+    else:
+        play_queued_mp3_chunks(
+            [],
+            fallback_text=clean_txt,
+            append=False,
+            token=play_token,
+        )
+        return
+
+    # 2. 첫 청크가 재생되는 동안 나머지 청크를 순서대로 합성해 큐 뒤에 이어 붙임
+    for idx, chunk in enumerate(chunks[1:], start=1):
+        try:
+            mp3_bytes = synthesize_edge_mp3(chunk, voice, rate, volume)
+            if mp3_bytes:
+                play_queued_mp3_chunks(
+                    [mp3_bytes],
+                    fallback_text="",
+                    append=True,
+                    token=play_token,
+                )
+            else:
+                print(f"[TTS chunk {idx} empty mp3]")
+        except Exception as e:
+            print(f"[TTS chunk {idx} synth error]: {e}")
 
 
-def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", height: int = 0, append: bool = False):
-    """append=False면 큐를 세팅해 재생 시작, append=True면 기존 큐 뒤에 새 조각을 그대로 덧붙임"""
+def play_queued_mp3_chunks(
+    mp3_list: list[bytes],
+    fallback_text: str = "",
+    height: int = 0,
+    append: bool = False,
+    token: str | None = None,
+):
+    """append=False면 새 재생 큐를 시작하고, append=True면 동일 token의 기존 큐 뒤에 새 조각을 이어 붙임"""
     b64_list = [base64.b64encode(b).decode("utf-8") for b in mp3_list if b]
     fallback_json = json.dumps(fallback_text or "")
     append_js = "true" if append else "false"
+    token_json = json.dumps(token or "")
 
     html = f"""
     <script>
@@ -206,8 +231,17 @@ def play_queued_mp3_chunks(mp3_list: list[bytes], fallback_text: str = "", heigh
         const chunksB64 = {json.dumps(b64_list)};
         const fallbackText = {fallback_json};
         const isAppend = {append_js};
-        const playToken = Date.now() + "_" + Math.random().toString(36).slice(2, 7);
-        pWin._ftiActivePlayToken = playToken;
+        const incomingToken = {token_json} || (Date.now() + "_" + Math.random().toString(36).slice(2, 7));
+
+        if (!isAppend) {{
+            pWin._ftiActivePlayToken = incomingToken;
+        }} else if (pWin._ftiActivePlayToken && incomingToken !== pWin._ftiActivePlayToken) {{
+            return;
+        }} else if (!pWin._ftiActivePlayToken) {{
+            pWin._ftiActivePlayToken = incomingToken;
+        }}
+
+        const playToken = pWin._ftiActivePlayToken;
 
         document.addEventListener('keydown', function(e) {{
             if ((e.code === 'Backquote' || e.key === '`' || e.keyCode === 192) && window.parent && typeof window.parent._ftiBackquoteHandler === 'function') {{
