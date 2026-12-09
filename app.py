@@ -1690,56 +1690,58 @@ if raw_prompt:
     file_label = f"📎 **첨부 파일 ({len(active_file)}개):** {file_names}\n\n" if active_file else ""
     st.session_state.messages.append({"role": "user", "content": file_label + corrected_input})
 
-    # 응답(약 5~10초) 동안 뒷부분으로 밀려도 질문·답변 맨 앞이 상단에 오도록 고정
-            safe_html("""
-            <script>
-            (function() {
-                const pWin = window.parent || window;
-                const doc = pWin.document;
-                if (!doc) return;
+    with latest_turn_area:
+        st.markdown('<div id="fti-top-anchor" style="scroll-margin-top: 20px;"></div>', unsafe_allow_html=True)
 
-                function goLatestTop() {
-                    try {
-                        const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
-                        if (ta && doc.activeElement === ta) {
-                            ta.blur();
-                        }
-                    } catch (e) {}
+    safe_html("""
+    <script>
+    (function() {
+        const pWin = window.parent || window;
+        const doc = pWin.document;
+        if (!doc) return;
 
-                    try { pWin.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
-
-                    const anchor = doc.getElementById('fti-top-anchor');
-                    if (anchor) {
-                        try {
-                            anchor.scrollIntoView({ block: 'start', behavior: 'instant' });
-                        } catch (e) {}
-                    }
-
-                    const containers = [
-                        doc.scrollingElement,
-                        doc.documentElement,
-                        doc.body,
-                        doc.querySelector('[data-testid="stMain"]'),
-                        doc.querySelector('[data-testid="stAppViewContainer"]')
-                    ].filter(Boolean);
-
-                    for (const el of containers) {
-                        try {
-                            if (el.scrollHeight > el.clientHeight + 2) {
-                                el.scrollTop = 0;
-                            }
-                        } catch (e) {}
-                    }
+        function goLatestTop() {
+            try {
+                const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
+                if (ta && doc.activeElement === ta) {
+                    ta.blur();
                 }
+            } catch (e) {}
 
-                goLatestTop();
-                requestAnimationFrame(goLatestTop);
-                [100, 400, 900, 1600, 2600, 4000, 6000, 8000].forEach((ms) => {
-                    setTimeout(goLatestTop, ms);
-                });
-            })();
-            </script>
-            """, height=4)
+            try { pWin.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
+
+            const anchor = doc.getElementById('fti-top-anchor');
+            if (anchor) {
+                try {
+                    anchor.scrollIntoView({ block: 'start', behavior: 'instant' });
+                } catch (e) {}
+            }
+
+            const containers = [
+                doc.scrollingElement,
+                doc.documentElement,
+                doc.body,
+                doc.querySelector('[data-testid="stMain"]'),
+                doc.querySelector('[data-testid="stAppViewContainer"]')
+            ].filter(Boolean);
+
+            for (const el of containers) {
+                try {
+                    if (el.scrollHeight > el.clientHeight + 2) {
+                        el.scrollTop = 0;
+                    }
+                } catch (e) {}
+            }
+        }
+
+        goLatestTop();
+        requestAnimationFrame(goLatestTop);
+        [100, 400, 900, 1600, 2600, 4000, 6000, 8000].forEach((ms) => {
+            setTimeout(goLatestTop, ms);
+        });
+    })();
+    </script>
+    """, height=4)
 
         if len(st.session_state.messages) >= 4:
             st.markdown("---")
