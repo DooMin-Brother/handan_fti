@@ -897,93 +897,76 @@ with st.sidebar:
 
     candidate_pdfs = [m["name"] for m in current_pool]
 
-import json
 from streamlit.components.v1 import html as st_html
 
 _FTI_STORAGE_KEY = "fti_manual_selection_v1"
 
-_f1 = str(chosen_folder_path[0]).strip() if len(chosen_folder_path) > 0 else ""
-_f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
-_f3 = str(chosen_folder_path[2]).strip() if len(chosen_folder_path) > 2 else ""
+    _f1 = str(chosen_folder_path[0]).strip() if len(chosen_folder_path) > 0 else ""
+    _f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
+    _f3 = str(chosen_folder_path[2]).strip() if len(chosen_folder_path) > 2 else ""
 
-_qp = st.query_params
-_qp_docs = [x for x in str(_qp.get("docs", "") or "").split("||") if x and x in candidate_pdfs]
-if not st.session_state.get("_fti_docs_restored") and _qp_docs:
-    st.session_state["_fti_docs_restored"] = True
-    st.session_state["fti_selected_pdfs"] = _qp_docs
+    # 최초 1회만 URL 쿼리의 docs 값을 세션에 반영 (candidate_pdfs가 있을 때만)
+    if candidate_pdfs and not st.session_state.get("_fti_docs_restored"):
+        _qp_docs = [
+            x for x in str(st.query_params.get("docs", "") or "").split("||")
+            if x and x in candidate_pdfs
+        ]
+        st.session_state["_fti_docs_restored"] = True
+        if _qp_docs:
+            st.session_state["fti_selected_pdfs"] = _qp_docs
 
-final_folder_label = " > ".join(chosen_folder_path) if chosen_folder_path else "전체 폴더"
-leaf_badge = " · 마지막 폴더" if reached_leaf_folder else ""
-st.caption(f"선택 폴더: **{final_folder_label}**{leaf_badge} ({len(candidate_pdfs)}개)")
+    final_folder_label = " > ".join(chosen_folder_path) if chosen_folder_path else "전체 폴더"
+    leaf_badge = " · 마지막 폴더" if reached_leaf_folder else ""
+    st.caption(f"선택 폴더: **{final_folder_label}**{leaf_badge} ({len(candidate_pdfs)}개)")
 
-selected_pdfs = st.multiselect(
-    "특정 매뉴얼만 검색 (세부 선택 · 비워두면 폴더 내 자동 선택)",
-    options=candidate_pdfs,
-    key="fti_selected_pdfs",
-    help="선택된 폴더 안의 매뉴얼 파일만 표시됩니다.",
-)
+    # 현재 candidate_pdfs에 없는 항목만 조용히 걸러냄
+    if "fti_selected_pdfs" in st.session_state and candidate_pdfs:
+        _filtered = [x for x in st.session_state["fti_selected_pdfs"] if x in candidate_pdfs]
+        if _filtered != st.session_state["fti_selected_pdfs"]:
+            st.session_state["fti_selected_pdfs"] = _filtered
 
-_valid_docs = [doc for doc in (selected_pdfs or []) if doc in candidate_pdfs]
-if _valid_docs != (selected_pdfs or []):
-    st.session_state["fti_selected_pdfs"] = _valid_docs
-    selected_pdfs = _valid_docs
+    selected_pdfs = st.multiselect(
+        "특정 매뉴얼만 검색 (세부 선택 · 비워두면 폴더 내 자동 선택)",
+        options=candidate_pdfs,
+        key="fti_selected_pdfs",
+        help="선택된 폴더 안의 매뉴얼 파일만 표시됩니다.",
+    )
 
-_curr_state = (_f1, _f2, _f3, tuple(selected_pdfs or []))
-if st.session_state.get("_fti_last_browser_state") != _curr_state:
-    st.session_state["_fti_last_browser_state"] = _curr_state
+    _curr_state = (_f1, _f2, _f3, tuple(selected_pdfs or []))
+    if st.session_state.get("_fti_last_browser_state") != _curr_state:
+        st.session_state["_fti_last_browser_state"] = _curr_state
 
-    for _k, _v in [("f1", _f1), ("f2", _f2), ("f3", _f3)]:
-        if _v:
-            st.query_params[_k] = _v
+        for _k, _v in [("f1", _f1), ("f2", _f2), ("f3", _f3)]:
+            if _v:
+                st.query_params[_k] = _v
+            else:
+                st.query_params.pop(_k, None)
+
+        if selected_pdfs:
+            st.query_params["docs"] = "||".join(selected_pdfs)
         else:
-            st.query_params.pop(_k, None)
+            st.query_params.pop("docs", None)
 
-    if selected_pdfs:
-        st.query_params["docs"] = "||".join(selected_pdfs)
-    else:
-        st.query_params.pop("docs", None)
-
-    _payload = json.dumps(
-        {"f1": _f1, "f2": _f2, "f3": _f3, "docs": list(selected_pdfs or [])},
-        ensure_ascii=False,
-    )
-    st_html(
-        f"""
-        <script>
-        (function() {{
-            try {{
-                const key = "{_FTI_STORAGE_KEY}";
-                const raw = JSON.stringify({_payload});
-                window.localStorage.setItem(key, raw);
-                if (window.parent && window.parent.localStorage) {{
-                    window.parent.localStorage.setItem(key, raw);
-                }}
-
-                const savedRaw = (window.parent && window.parent.localStorage ? window.parent.localStorage.getItem(key) : null)
-                    || window.localStorage.getItem(key);
-                if (savedRaw) {{
-                    const saved = JSON.parse(savedRaw);
-                    const url = new URL(window.parent ? window.parent.location.href : window.location.href);
-                    const curF1 = url.searchParams.get("f1") || "";
-                    const curF2 = url.searchParams.get("f2") || "";
-                    const curF3 = url.searchParams.get("f3") || "";
-                    const curDocs = url.searchParams.get("docs") || "";
-                    const wantDocs = Array.isArray(saved.docs) ? saved.docs.join("||") : "";
-
-                    if ((saved.f1 && !curF1) || (saved.f2 && !curF2) || (saved.f3 && !curF3) || (wantDocs && !curDocs)) {{
-                        if (saved.f1) url.searchParams.set("f1", saved.f1);
-                        if (saved.f2) url.searchParams.set("f2", saved.f2);
-                        if (saved.f3) url.searchParams.set("f3", saved.f3);
-                        if (wantDocs) url.searchParams.set("docs", wantDocs);
-                        (window.parent || window).location.replace(url.toString());
+        _payload = json.dumps(
+            {"f1": _f1, "f2": _f2, "f3": _f3, "docs": list(selected_pdfs or [])},
+            ensure_ascii=False,
+        )
+        st_html(
+            f"""
+            <script>
+            (function() {{
+                try {{
+                    const raw = JSON.stringify({_payload});
+                    window.localStorage.setItem("{_FTI_STORAGE_KEY}", raw);
+                    if (window.parent && window.parent.localStorage) {{
+                        window.parent.localStorage.setItem("{_FTI_STORAGE_KEY}", raw);
                     }}
-                }}
-            }} catch (e) {{}}
-        }})();
-        </script>
-        """,
-        height=0,
-    )
+                }} catch (e) {{}}
+            }})();
+            </script>
+            """,
+            height=0,
+        )
 
     # ▼ 추가: 다른 함수에서도 현재 선택 폴더와 매뉴얼 목록을 읽을 수 있게 저장 ▼
     st.session_state["chosen_folder_path"] = list(chosen_folder_path) if chosen_folder_path else []
