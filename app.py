@@ -901,9 +901,9 @@ from streamlit.components.v1 import html as st_html
 
 _FTI_STORAGE_KEY = "fti_manual_selection_v1"
 
-    _f1 = str(chosen_folder_path[0]).strip() if len(chosen_folder_path) > 0 else ""
-    _f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
-    _f3 = str(chosen_folder_path[2]).strip() if len(chosen_folder_path) > 2 else ""
+_f1 = str(chosen_folder_path[0]).strip() if len(chosen_folder_path) > 0 else ""
+_f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
+_f3 = str(chosen_folder_path[2]).strip() if len(chosen_folder_path) > 2 else ""
 
     # 최초 1회만 URL 쿼리의 docs 값을 세션에 반영 (candidate_pdfs가 있을 때만)
     if candidate_pdfs and not st.session_state.get("_fti_docs_restored"):
