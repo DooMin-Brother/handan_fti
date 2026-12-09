@@ -1484,28 +1484,29 @@ scroll_top_on_question_html = """
     }
 
     function scrollToLatestAnchor() {
-        try {
-            const anchors = Array.from(doc.querySelectorAll('#fti-latest-user-anchor'));
-            if (!anchors.length) return;
+    try {
+        const anchors = Array.from(doc.querySelectorAll('#fti-latest-user-anchor'));
+        if (!anchors.length) return;
 
-            const latestAnchor = anchors[anchors.length - 1];
-            const container = getScrollParent(latestAnchor);
-            const headerOffset = 72;
+        const latestAnchor = anchors[anchors.length - 1];
+        const targetEl = latestAnchor.closest('[data-testid="stChatMessage"]') || latestAnchor;
+        const container = getScrollParent(targetEl);
+        const headerOffset = 48;
 
-            if (container === doc.body || container === doc.documentElement || container === doc.scrollingElement) {
-                const rect = latestAnchor.getBoundingClientRect();
-                const currentScroll = win.scrollY || container.scrollTop || 0;
-                const targetTop = Math.max(0, currentScroll + rect.top - headerOffset);
-                win.scrollTo({ top: targetTop, behavior: 'auto' });
-                container.scrollTop = targetTop;
-            } else {
-                const cRect = container.getBoundingClientRect();
-                const aRect = latestAnchor.getBoundingClientRect();
-                const targetTop = Math.max(0, container.scrollTop + (aRect.top - cRect.top) - headerOffset);
-                container.scrollTop = targetTop;
-            }
-        } catch (e) {}
-    }
+        if (container === doc.body || container === doc.documentElement || container === doc.scrollingElement) {
+            const rect = targetEl.getBoundingClientRect();
+            const currentScroll = win.scrollY || container.scrollTop || 0;
+            const targetTop = Math.max(0, currentScroll + rect.top - headerOffset);
+            win.scrollTo({ top: targetTop, behavior: 'auto' });
+            container.scrollTop = targetTop;
+        } else {
+            const cRect = container.getBoundingClientRect();
+            const tRect = targetEl.getBoundingClientRect();
+            const targetTop = Math.max(0, container.scrollTop + (tRect.top - cRect.top) - headerOffset);
+            container.scrollTop = targetTop;
+        }
+    } catch (e) {}
+}
 
     function scheduleScrollBurst() {
         setTimeout(scrollToLatestAnchor, 250);
