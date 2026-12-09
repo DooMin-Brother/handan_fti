@@ -174,6 +174,31 @@ def evaluate_and_sync_access(
                     _set_cell_if_exists(domains_ws, domain_headers, d_idx, "notice_15d_sent", today.isoformat())
                     notice_sent_now = True
 
+                raw_max_users = str(d_rec.get("max_users", "")).strip().lower()
+                is_unlimited = raw_max_users in {"", "0", "unlimited", "무제한", "제한없음"}
+                max_users = 0 if is_unlimited else _parse_int(raw_max_users, default=0)
+
+                if max_users > 0:
+                    domain_users = [
+                        str(r.get("user_email", "")).strip().lower()
+                        for r in user_records
+                        if str(r.get("email_domain", "")).strip().lower() == domain
+                        and str(r.get("user_email", "")).strip()
+                    ]
+                    unique_domain_users = set(domain_users)
+                    if email not in unique_domain_users and len(unique_domain_users) >= max_users:
+                        return {
+                            "allowed": False,
+                            "tier": "domain_seat_full",
+                            "company_name": d_company,
+                            "email_domain": domain,
+                            "max_users": max_users,
+                            "current_users": len(unique_domain_users),
+                            "admin_email": admin_email,
+                            "admin_info": admin_info,
+                            "status_badge": f"기업 계약 인원 초과 ({d_company} · 정원 {max_users}명)",
+                        }
+
                 return {
                     "allowed": True,
                     "tier": "company_annual",
