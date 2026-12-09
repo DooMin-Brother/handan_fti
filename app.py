@@ -1709,6 +1709,7 @@ if raw_prompt:
     """, height=0)
 
     with latest_turn_area:
+        st.markdown('<div id="fti-top-anchor"></div>', unsafe_allow_html=True)
         with st.chat_message("user"):
             if active_file:
                 for f in active_file:
@@ -1731,29 +1732,42 @@ if raw_prompt:
                     st.session_state["last_spoken_signature"] = voice_signature
                     speak_answer_fast(answer_text)
 
-            # 최신 질문·답변이 화면 맨 위에 오도록 최상단 스크롤 고정
+            # 문자·음성 출력 후 질문과 답변 맨 앞이 화면 상단에 오도록 고정
             safe_html("""
             <script>
             (function() {
                 const pWin = window.parent || window;
                 const doc = pWin.document;
-                function toTop() {
-                    try { pWin.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
-                    const targets = [
-                        doc && doc.scrollingElement,
-                        doc && doc.documentElement,
-                        doc && doc.body,
-                        doc && doc.querySelector('[data-testid="stMain"]'),
-                        doc && doc.querySelector('[data-testid="stAppViewContainer"]')
-                    ];
-                    targets.forEach((el) => {
-                        if (el && typeof el.scrollTop === 'number') {
-                            el.scrollTop = 0;
+                if (!doc) return;
+
+                function jumpToTopStart() {
+                    try {
+                        const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
+                        if (ta && doc.activeElement === ta) {
+                            ta.blur();
                         }
-                    });
+                    } catch (e) {}
+
+                    try { pWin.scrollTo(0, 0); } catch (e) {}
+
+                    const anchor = doc.getElementById('fti-top-anchor');
+                    if (anchor) {
+                        try {
+                            anchor.scrollIntoView({ block: 'start', behavior: 'instant' });
+                        } catch (e) {}
+                    }
+
+                    const allEls = doc.querySelectorAll('div, section, main');
+                    for (let i = 0; i < allEls.length; i++) {
+                        const el = allEls[i];
+                        if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight + 50) {
+                            try { el.scrollTop = 0; } catch (e) {}
+                        }
+                    }
                 }
-                toTop();
-                [80, 300, 700, 1200].forEach((ms) => setTimeout(toTop, ms));
+
+                jumpToTopStart();
+                [100, 350, 800, 1500, 2500].forEach((ms) => setTimeout(jumpToTopStart, ms));
             })();
             </script>
             """, height=0)
