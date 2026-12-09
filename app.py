@@ -1470,33 +1470,63 @@ scroll_top_on_question_html = """
         win._ftiLastQuestionCount = 0;
     }
 
+    function getScrollParent(el) {
+        let cur = el ? el.parentElement : null;
+        while (cur && cur !== doc.body && cur !== doc.documentElement) {
+            const style = win.getComputedStyle(cur);
+            const overflowY = style.overflowY;
+            if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') && cur.scrollHeight > cur.clientHeight) {
+                return cur;
+            }
+            cur = cur.parentElement;
+        }
+        return doc.scrollingElement || doc.documentElement || doc.body;
+    }
+
     function getUserMessages() {
         const allMsgs = Array.from(doc.querySelectorAll('[data-testid="stChatMessage"]'));
         return allMsgs.filter(el => el.querySelector('[data-testid="stChatMessageAvatarUser"]') !== null);
     }
 
-    function scrollLatestQaToTop(force = false) {
+    function placeLatestQuestionAtTop() {
         try {
             const userMsgs = getUserMessages();
             if (!userMsgs.length) return;
 
-            const currentCount = userMsgs.length;
-            if (!force && currentCount <= win._ftiLastQuestionCount) {
-                return;
-            }
-            win._ftiLastQuestionCount = currentCount;
-
             const latestUserMsg = userMsgs[userMsgs.length - 1];
-            latestUserMsg.style.scrollMarginTop = '56px';
-            latestUserMsg.scrollIntoView({ behavior: 'auto', block: 'start' });
+            const container = getScrollParent(latestUserMsg);
+            const headerOffset = 68;
+
+            if (container === doc.body || container === doc.documentElement || container === doc.scrollingElement) {
+                const rect = latestUserMsg.getBoundingClientRect();
+                const targetTop = Math.max(0, (win.scrollY || container.scrollTop || 0) + rect.top - headerOffset);
+                win.scrollTo({ top: targetTop, behavior: 'auto' });
+                container.scrollTop = targetTop;
+            } else {
+                const cRect = container.getBoundingClientRect();
+                const mRect = latestUserMsg.getBoundingClientRect();
+                const targetTop = Math.max(0, container.scrollTop + (mRect.top - cRect.top) - headerOffset);
+                container.scrollTop = targetTop;
+            }
         } catch (e) {}
+    }
+
+    function onDomMutated() {
+        const userMsgs = getUserMessages();
+        const currentCount = userMsgs.length;
+        if (currentCount > win._ftiLastQuestionCount) {
+            win._ftiLastQuestionCount = currentCount;
+            setTimeout(placeLatestQuestionAtTop, 150);
+            setTimeout(placeLatestQuestionAtTop, 600);
+            setTimeout(placeLatestQuestionAtTop, 1200);
+        }
     }
 
     if (!win._ftiQuestionScrollObserver) {
         let timer = null;
         win._ftiQuestionScrollObserver = new MutationObserver(() => {
             clearTimeout(timer);
-            timer = setTimeout(() => scrollLatestQaToTop(false), 220);
+            timer = setTimeout(onDomMutated, 120);
         });
         win._ftiQuestionScrollObserver.observe(doc.body, {
             childList: true,
@@ -1504,12 +1534,11 @@ scroll_top_on_question_html = """
         });
     }
 
-    setTimeout(() => scrollLatestQaToTop(false), 200);
+    setTimeout(onDomMutated, 250);
 })();
 </script>
 """
 safe_html(scroll_top_on_question_html, height=0)
-
 # ---------------------------------------------------------
 # [4] 질문 처리, FTI 대답 생성 및 음성 출력
 # ---------------------------------------------------------
