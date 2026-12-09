@@ -1692,56 +1692,77 @@ if raw_prompt:
 
     with latest_turn_area:
         st.markdown('<div id="fti-top-anchor" style="scroll-margin-top: 20px;"></div>', unsafe_allow_html=True)
+        with st.chat_message("user"):
+            if active_file:
+                for f in active_file:
+                    render_file_badge(f)
+            st.markdown(corrected_input)
 
-    safe_html("""
-    <script>
-    (function() {
-        const pWin = window.parent || window;
-        const doc = pWin.document;
-        if (!doc) return;
+        spinner_msg = f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..." if active_file else "FTI가 대답을 찾고 있습니다..."
+        with st.chat_message("assistant"):
+            with st.spinner(spinner_msg):
+                answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
 
-        function goLatestTop() {
-            try {
-                const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
-                if (ta && doc.activeElement === ta) {
-                    ta.blur();
-                }
-            } catch (e) {}
+            _render_assistant_content(answer_text)
+            st.session_state.messages.append({"role": "assistant", "content": answer_text})
 
-            try { pWin.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
+            if is_voice_query:
+                next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
+                st.session_state["voice_turn_id"] = next_turn
+                voice_signature = f"{next_turn}::{hash(answer_text)}"
+                if st.session_state.get("last_spoken_signature") != voice_signature:
+                    st.session_state["last_spoken_signature"] = voice_signature
+                    speak_answer_fast(answer_text)
 
-            const anchor = doc.getElementById('fti-top-anchor');
-            if (anchor) {
-                try {
-                    anchor.scrollIntoView({ block: 'start', behavior: 'instant' });
-                } catch (e) {}
-            }
+            safe_html("""
+            <script>
+            (function() {
+                const pWin = window.parent || window;
+                const doc = pWin.document;
+                if (!doc) return;
 
-            const containers = [
-                doc.scrollingElement,
-                doc.documentElement,
-                doc.body,
-                doc.querySelector('[data-testid="stMain"]'),
-                doc.querySelector('[data-testid="stAppViewContainer"]')
-            ].filter(Boolean);
+                function goLatestTop() {
+                    try {
+                        const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
+                        if (ta && doc.activeElement === ta) {
+                            ta.blur();
+                        }
+                    } catch (e) {}
 
-            for (const el of containers) {
-                try {
-                    if (el.scrollHeight > el.clientHeight + 2) {
-                        el.scrollTop = 0;
+                    try { pWin.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
+
+                    const anchor = doc.getElementById('fti-top-anchor');
+                    if (anchor) {
+                        try {
+                            anchor.scrollIntoView({ block: 'start', behavior: 'instant' });
+                        } catch (e) {}
                     }
-                } catch (e) {}
-            }
-        }
 
-        goLatestTop();
-        requestAnimationFrame(goLatestTop);
-        [100, 400, 900, 1600, 2600, 4000, 6000, 8000].forEach((ms) => {
-            setTimeout(goLatestTop, ms);
-        });
-    })();
-    </script>
-    """, height=4)
+                    const containers = [
+                        doc.scrollingElement,
+                        doc.documentElement,
+                        doc.body,
+                        doc.querySelector('[data-testid="stMain"]'),
+                        doc.querySelector('[data-testid="stAppViewContainer"]')
+                    ].filter(Boolean);
+
+                    for (const el of containers) {
+                        try {
+                            if (el.scrollHeight > el.clientHeight + 2) {
+                                el.scrollTop = 0;
+                            }
+                        } catch (e) {}
+                    }
+                }
+
+                goLatestTop();
+                requestAnimationFrame(goLatestTop);
+                [100, 400, 900, 1600, 2600, 4000, 6000, 8000].forEach((ms) => {
+                    setTimeout(goLatestTop, ms);
+                });
+            })();
+            </script>
+            """, height=4)
 
     if len(st.session_state.messages) >= 4:
         st.markdown("---")
