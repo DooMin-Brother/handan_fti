@@ -31,23 +31,23 @@ def normalize_for_tts(raw_text: str) -> str:
     txt = txt.replace("**", "").replace("__", "").replace("`", "")
     txt = re.sub(r"^#{1,6}\s*", "", txt, flags=re.MULTILINE)
 
-txt = re.sub(r"```[\s\S]*?```", " ", txt)
+    txt = re.sub(r"```[\s\S]*?```", " ", txt)
     txt = txt.replace("**", "").replace("__", "").replace("`", "")
     txt = re.sub(r"^#{1,6}\s*", "", txt, flags=re.MULTILINE)
 
-    # FA 전문 용어 한글 발음 치환
-    fa_pronunciation_map = {
-        r"\bEtherCAT\b": "이더캣",
-        r"\bPLCopen\b": "피엘씨오픈",
-        r"\bPROFINET\b": "프로피넷",
-        r"\bEtherNet/IP\b": "이더넷아이피",
-        r"\bCANopen\b": "캔오픈",
-        r"\bCANlink\b": "캔링크",
-        r"\bCODESYS\b": "코디시스",
-        r"\bModbus\b": "모드버스",
-        r"\bSERVO\b": "서보",
-    }
-    for pattern, kor_pron in fa_pronunciation_map.items():
+    # FA 전문 용어 한글 발음 치환 (대소문자 구분 없이 확실히 치환)
+    fa_pronunciation_map = [
+        (r"(?<![A-Za-z0-9_])EtherCAT(?![A-Za-z0-9_])", "이더캣"),
+        (r"(?<![A-Za-z0-9_])PLCopen(?![A-Za-z0-9_])", "피엘씨오픈"),
+        (r"(?<![A-Za-z0-9_])PROFINET(?![A-Za-z0-9_])", "프로피넷"),
+        (r"(?<![A-Za-z0-9_])EtherNet/IP(?![A-Za-z0-9_])", "이더넷아이피"),
+        (r"(?<![A-Za-z0-9_])CANopen(?![A-Za-z0-9_])", "캔오픈"),
+        (r"(?<![A-Za-z0-9_])CANlink(?![A-Za-z0-9_])", "캔링크"),
+        (r"(?<![A-Za-z0-9_])CODESYS(?![A-Za-z0-9_])", "코디시스"),
+        (r"(?<![A-Za-z0-9_])Modbus(?![A-Za-z0-9_])", "모드버스"),
+        (r"(?<![A-Za-z0-9_])SERVO(?![A-Za-z0-9_])", "서보"),
+    ]
+    for pattern, kor_pron in fa_pronunciation_map:
         txt = re.sub(pattern, kor_pron, txt, flags=re.IGNORECASE)
 
     # 괄호 안 긴 영문 대문자/코드성 설명 정리
