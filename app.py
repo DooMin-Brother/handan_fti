@@ -1721,7 +1721,11 @@ if raw_prompt:
                 const doc = pWin.document;
                 if (!doc) return;
 
-                function goLatestTop() {
+                let settled = false;
+                function lockTopOnce() {
+                    if (settled) return;
+                    settled = true;
+
                     try {
                         const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
                         if (ta && doc.activeElement === ta) {
@@ -1729,16 +1733,7 @@ if raw_prompt:
                         }
                     } catch (e) {}
 
-                    try { pWin.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
-
-                    const anchor = doc.getElementById('fti-top-anchor');
-                    if (anchor) {
-                        try {
-                            anchor.scrollIntoView({ block: 'start', behavior: 'instant' });
-                        } catch (e) {}
-                    }
-
-                    const containers = [
+                    const targets = [
                         doc.scrollingElement,
                         doc.documentElement,
                         doc.body,
@@ -1746,20 +1741,23 @@ if raw_prompt:
                         doc.querySelector('[data-testid="stAppViewContainer"]')
                     ].filter(Boolean);
 
-                    for (const el of containers) {
+                    for (const el of targets) {
                         try {
                             if (el.scrollHeight > el.clientHeight + 2) {
                                 el.scrollTop = 0;
                             }
                         } catch (e) {}
                     }
+
+                    try {
+                        pWin.scrollTo({ top: 0, behavior: 'auto' });
+                    } catch (e) {}
                 }
 
-                goLatestTop();
-                requestAnimationFrame(goLatestTop);
-                [100, 400, 900, 1600, 2600, 4000, 6000, 8000].forEach((ms) => {
-                    setTimeout(goLatestTop, ms);
+                requestAnimationFrame(function() {
+                    requestAnimationFrame(lockTopOnce);
                 });
+                setTimeout(lockTopOnce, 250);
             })();
             </script>
             """, height=4)
