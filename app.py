@@ -1616,7 +1616,7 @@ raw_prompt = st.chat_input(
 )
 
 def scroll_to_message(msg_index):
-    """폰/PC에서 질문이 상단에 오도록 맞추되, 답변 끝부분으로 끌려가는 것을 방지"""
+    """모바일/PC에서 TTS 오디오 삽입 후에도 질문이 상단에 오도록 고정"""
     import time
     nonce = time.time_ns()
     safe_html(f"""
@@ -1627,13 +1627,13 @@ def scroll_to_message(msg_index):
         const doc = pWin.document;
         if (!doc) return;
 
-        let userInteracted = false;
-        const markInteracted = () => {{ userInteracted = true; }};
-        pWin.addEventListener('touchstart', markInteracted, {{ passive: true, capture: true }});
-        pWin.addEventListener('wheel', markInteracted, {{ passive: true, capture: true }});
+        let userTouched = false;
+        const stopAuto = () => {{ userTouched = true; }};
+        pWin.addEventListener('touchmove', stopAuto, {{ passive: true, capture: true }});
+        pWin.addEventListener('wheel', stopAuto, {{ passive: true, capture: true }});
 
-        function applyTopAlign() {{
-            if (userInteracted) return;
+        function pinQuestionTop() {{
+            if (userTouched) return;
             const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
             const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
             const target = anchors.length
@@ -1641,38 +1641,39 @@ def scroll_to_message(msg_index):
                 : messages[{msg_index}];
             if (!target) return;
 
+            const offset = 58;
             const rect = target.getBoundingClientRect();
-            const offset = 64;
 
-            // 1) 창(window) 스크롤 기준 정렬
-            const curWinY = pWin.scrollY || pWin.pageYOffset || 0;
-            const nextWinY = Math.max(0, curWinY + rect.top - offset);
-            try {{ pWin.scrollTo({{ top: nextWinY, behavior: 'instant' }}); }} catch (e) {{}}
-
-            // 2) 문서/메인 컨테이너 스크롤 기준 정렬
-            const candidates = [
+            const scrollers = [
+                doc.querySelector('[data-testid="stMain"]'),
+                doc.querySelector('[data-testid="stAppViewContainer"]'),
                 doc.scrollingElement,
                 doc.documentElement,
-                doc.body,
-                doc.querySelector('[data-testid="stAppViewContainer"]'),
-                doc.querySelector('[data-testid="stMain"]')
-            ];
-            for (const el of candidates) {{
-                if (!el) continue;
+                doc.body
+            ].filter(Boolean);
+
+            for (const el of scrollers) {{
                 try {{
+                    if (el.scrollHeight <= el.clientHeight + 4) continue;
                     const elRect = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ top: 0 }};
                     const delta = (el === doc.body || el === doc.documentElement || el === doc.scrollingElement)
                         ? rect.top - offset
                         : (rect.top - elRect.top) - offset;
-                    if (Math.abs(delta) > 4 && el.scrollHeight > el.clientHeight) {{
+                    if (Math.abs(delta) > 3) {{
                         el.scrollTop = Math.max(0, el.scrollTop + delta);
                     }}
                 }} catch (e) {{}}
             }}
+
+            try {{
+                const winTop = (pWin.scrollY || pWin.pageYOffset || 0) + rect.top - offset;
+                pWin.scrollTo({{ top: Math.max(0, winTop), behavior: 'instant' }});
+            }} catch (e) {{}}
         }}
 
-        [120, 400, 850].forEach((delay) => {{
-            setTimeout(applyTopAlign, delay);
+        // TTS 오디오 iframe이 로드·재생되며 하단으로 끄는 시점까지 2.5초 동안 상단 유지
+        [50, 200, 500, 900, 1400, 2000, 2600].forEach((ms) => {{
+            setTimeout(pinQuestionTop, ms);
         }});
     }})();
     </script>
@@ -1772,7 +1773,6 @@ if raw_prompt:
 
         st.markdown(clean_body if clean_body else answer_text)
         st.session_state.messages.append({"role": "assistant", "content": answer_text})
-        scroll_to_message(len(st.session_state.messages) - 1)
 
         if is_voice_query:
             next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
@@ -1781,3 +1781,5 @@ if raw_prompt:
             if st.session_state.get("last_spoken_signature") != voice_signature:
                 st.session_state["last_spoken_signature"] = voice_signature
                 speak_answer_fast(answer_text)
+
+        scroll_to_message(len(st.session_state.messages) - 1)
