@@ -899,7 +899,7 @@ with st.sidebar:
 
 from streamlit.components.v1 import html as st_html
 
-    _FTI_STORAGE_KEY = "fti_manual_selection_v1"
+_FTI_STORAGE_KEY = "fti_manual_selection_v1"
 
     _f1 = str(chosen_folder_path[0]).strip() if len(chosen_folder_path) > 0 else ""
     _f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
