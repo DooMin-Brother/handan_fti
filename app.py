@@ -838,42 +838,215 @@ for _p in all_pdfs:
         "levels": _levels,
     })
 
-def scroll_to_latest_question_top():
-    """방금 한 질문의 시작 위치가 화면 상단에 오도록 1회만 정렬 (TTS 중 반복 개입 방지)"""
-    import time
-    nonce = time.time_ns()
-    safe_html(f"""
-    <script>
-    // nonce: {nonce}
-    (function() {{
-        const pWin = window.parent || window;
-        const doc = pWin.document;
-        if (!doc) return;
+with st.sidebar:
+    st.markdown("---")
+    source_badge = "☁️ Google Drive" if drive_mode else "💻 로컬"
+    st.markdown(f"### 📚 원문 PDF 매뉴얼 ({len(all_pdfs)}개 인식 · {source_badge})")
 
-        let tries = 0;
-        const timer = setInterval(() => {{
-            tries++;
-            const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
-            const anchor = anchors.length ? anchors[anchors.length - 1] : null;
-            const target = anchor ? (anchor.closest('[data-testid="stChatMessage"]') || anchor) : null;
+    if drive_error:
+        st.warning(f"드라이브 연동 오류: {drive_error}")
 
-            if (target) {{
+    st.markdown("**매뉴얼 폴더 선택**")
+
+    _FTI_STORAGE_KEY = "fti_manual_selection_v1"
+
+    # 최초 1회: URL 쿼리 또는 localStorage에서 저장된 f1, f2, f3, docs 복원
+    if not st.session_state.get("_fti_selection_restored"):
+        st.session_state["_fti_selection_restored"] = True
+
+        _saved_f1 = str(st.query_params.get("f1", "") or "").strip()
+        _saved_f2 = str(st.query_params.get("f2", "") or "").strip()
+        _saved_f3 = str(st.query_params.get("f3", "") or "").strip()
+        _saved_docs_raw = str(st.query_params.get("docs", "") or "").strip()
+
+        if not (_saved_f1 or _saved_f2 or _saved_f3 or _saved_docs_raw):
+            _ls_raw = st.session_state.get("_fti_ls_loaded_raw", "")
+            if _ls_raw:
+                try:
+                    _ls_obj = json.loads(_ls_raw)
+                    if isinstance(_ls_obj, dict):
+                        _saved_f1 = str(_ls_obj.get("f1", "") or "").strip()
+                        _saved_f2 = str(_ls_obj.get("f2", "") or "").strip()
+                        _saved_f3 = str(_ls_obj.get("f3", "") or "").strip()
+                        _ls_docs = _ls_obj.get("docs")
+                        if isinstance(_ls_docs, list):
+                            _saved_docs_raw = "||".join(str(x) for x in _ls_docs if x)
+                except Exception:
+                    pass
+
+        _restored_prefix: list[str] = []
+        _restored_pool = parsed_manuals
+        for _step_idx, _target_folder in enumerate([_saved_f1, _saved_f2, _saved_f3], start=1):
+            if not _target_folder:
+                break
+            _step_key = f"folder_step_{_step_idx}_{'_'.join(_restored_prefix) or 'root'}"
+            _avail = sorted({
+                m["levels"][_step_idx - 1]
+                for m in _restored_pool
+                if len(m["levels"]) >= _step_idx and m["levels"][:_step_idx - 1] == _restored_prefix
+            })
+            if _target_folder in _avail:
+                st.session_state[_step_key] = _target_folder
+                _restored_prefix.append(_target_folder)
+                _restored_pool = [
+                    m for m in _restored_pool
+                    if len(m["levels"]) >= _step_idx and m["levels"][_step_idx - 1] == _target_folder
+                ]
+            else:
+                break
+
+        if _saved_docs_raw:
+            _valid_pool_names = {m["name"] for m in _restored_pool}
+            _restored_docs = [
+                x for x in _saved_docs_raw.split("||")
+                if x and x in _valid_pool_names
+            ]
+            if _restored_docs:
+                st.session_state["fti_selected_pdfs"] = _restored_docs
+
+    # URL 쿼리가 비어 있을 때 브라우저 localStorage 값을 한 번 읽어와 세션에 반영
+    if not st.query_params.get("f1") and not st.session_state.get("_fti_ls_sync_done"):
+        st_html(
+            f"""
+            <script>
+            (function() {{
                 try {{
-                    const rect = target.getBoundingClientRect();
-                    const topNow = (pWin.scrollY || doc.scrollingElement?.scrollTop || 0) + rect.top - 56;
-                    pWin.scrollTo({{ top: Math.max(0, topNow), behavior: 'instant' }});
-                    if (doc.scrollingElement) {{
-                        doc.scrollingElement.scrollTop = Math.max(0, topNow);
+                    let raw = "";
+                    if (window.parent && window.parent.localStorage) {{
+                        raw = window.parent.localStorage.getItem("{_FTI_STORAGE_KEY}") || "";
+                    }}
+                    if (!raw && window.localStorage) {{
+                        raw = window.localStorage.getItem("{_FTI_STORAGE_KEY}") || "";
+                    }}
+                    if (raw) {{
+                        const parsed = JSON.parse(raw);
+                        const params = new URLSearchParams(window.parent.location.search);
+                        let changed = false;
+                        if (parsed.f1 && !params.get("f1")) {{ params.set("f1", parsed.f1); changed = true; }}
+                        if (parsed.f2 && !params.get("f2")) {{ params.set("f2", parsed.f2); changed = true; }}
+                        if (parsed.f3 && !params.get("f3")) {{ params.set("f3", parsed.f3); changed = true; }}
+                        if (Array.isArray(parsed.docs) && parsed.docs.length && !params.get("docs")) {{
+                            params.set("docs", parsed.docs.join("||"));
+                            changed = true;
+                        }}
+                        if (changed) {{
+                            const nextUrl = window.parent.location.pathname + "?" + params.toString() + window.parent.location.hash;
+                            window.parent.location.replace(nextUrl);
+                        }}
                     }}
                 }} catch (e) {{}}
-                clearInterval(timer);
-            }} else if (tries >= 12) {{
-                clearInterval(timer);
-            }}
-        }}, 80);
-    }})();
-    </script>
-    """, height=0)
+            }})();
+            </script>
+            """,
+            height=0,
+        )
+        st.session_state["_fti_ls_sync_done"] = True
+
+    current_pool = parsed_manuals
+    chosen_folder_path: list[str] = []
+    reached_leaf_folder = False
+
+    for depth in range(4):
+        step_num = depth + 1
+        matched_at_depth = [
+            m for m in current_pool
+            if len(m["levels"]) > depth and m["levels"][:depth] == chosen_folder_path
+        ]
+        folder_options = sorted({
+            m["levels"][depth] for m in matched_at_depth if m["levels"][depth]
+        })
+
+        if not folder_options:
+            reached_leaf_folder = True
+            break
+
+        selected_step_folder = st.selectbox(
+            f"{step_num}차 선택 (폴더)",
+            options=["전체"] + folder_options,
+            key=f"folder_step_{step_num}_{'_'.join(chosen_folder_path) or 'root'}",
+            help=f"{step_num}차 폴더를 선택합니다. 하위 폴더가 없으면 다음 차수는 표시되지 않습니다."
+        )
+
+        if selected_step_folder == "전체":
+            current_pool = [
+                m for m in current_pool
+                if m["levels"][:len(chosen_folder_path)] == chosen_folder_path
+            ]
+            break
+
+        chosen_folder_path.append(selected_step_folder)
+        current_pool = [
+            m for m in matched_at_depth if m["levels"][depth] == selected_step_folder
+        ]
+
+        next_depth = depth + 1
+        has_next_subfolders = False
+        if next_depth < 4:
+            has_next_subfolders = any(
+                len(m["levels"]) > next_depth and m["levels"][:next_depth] == chosen_folder_path
+                for m in current_pool
+            )
+        if not has_next_subfolders:
+            reached_leaf_folder = True
+            break
+
+    candidate_pdfs = [m["name"] for m in current_pool]
+
+    _f1 = str(chosen_folder_path[0]).strip() if len(chosen_folder_path) > 0 else ""
+    _f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
+    _f3 = str(chosen_folder_path[2]).strip() if len(chosen_folder_path) > 2 else ""
+
+    final_folder_label = " > ".join(chosen_folder_path) if chosen_folder_path else "전체 폴더"
+    leaf_badge = " · 마지막 폴더" if reached_leaf_folder else ""
+    st.caption(f"선택 폴더: **{final_folder_label}**{leaf_badge} ({len(candidate_pdfs)}개)")
+
+    if "fti_selected_pdfs" in st.session_state and candidate_pdfs:
+        _filtered = [x for x in st.session_state["fti_selected_pdfs"] if x in candidate_pdfs]
+        if _filtered != st.session_state["fti_selected_pdfs"]:
+            st.session_state["fti_selected_pdfs"] = _filtered
+
+    selected_pdfs = st.multiselect(
+        "특정 매뉴얼만 검색 (세부 선택 · 비워두면 폴더 내 자동 선택)",
+        options=candidate_pdfs,
+        key="fti_selected_pdfs",
+        help="선택된 폴더 안의 매뉴얼 파일만 표시됩니다.",
+    )
+
+    _curr_state = (_f1, _f2, _f3, tuple(selected_pdfs or []))
+    if st.session_state.get("_fti_last_browser_state") != _curr_state:
+        st.session_state["_fti_last_browser_state"] = _curr_state
+
+        for _k, _v in [("f1", _f1), ("f2", _f2), ("f3", _f3)]:
+            if _v:
+                st.query_params[_k] = _v
+            else:
+                st.query_params.pop(_k, None)
+
+        if selected_pdfs:
+            st.query_params["docs"] = "||".join(selected_pdfs)
+        else:
+            st.query_params.pop("docs", None)
+
+        _payload = json.dumps(
+            {"f1": _f1, "f2": _f2, "f3": _f3, "docs": list(selected_pdfs or [])},
+            ensure_ascii=False,
+        )
+        st_html(
+            f"""
+            <script>
+            (function() {{
+                try {{
+                    const raw = JSON.stringify({_payload});
+                    window.localStorage.setItem("{_FTI_STORAGE_KEY}", raw);
+                    if (window.parent && window.parent.localStorage) {{
+                        window.parent.localStorage.setItem("{_FTI_STORAGE_KEY}", raw);
+                    }}
+                }} catch (e) {{}}
+            }})();
+            </script>
+            """,
+            height=0,
+        )
 
     st.session_state["chosen_folder_path"] = list(chosen_folder_path) if chosen_folder_path else []
     st.session_state["current_pool_items"] = list(current_pool) if current_pool else []
