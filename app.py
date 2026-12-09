@@ -1462,43 +1462,49 @@ safe_html(back_guard_html, height=0)
 scroll_top_on_question_html = """
 <script>
 (function() {
-    const doc = window.parent ? window.parent.document : document;
+    const win = window.parent || window;
+    const doc = win.document;
     if (!doc) return;
 
-    function scrollLatestQuestionToTop() {
+    if (typeof win._ftiLastQuestionCount !== 'number') {
+        win._ftiLastQuestionCount = 0;
+    }
+
+    function getUserMessages() {
+        const allMsgs = Array.from(doc.querySelectorAll('[data-testid="stChatMessage"]'));
+        return allMsgs.filter(el => el.querySelector('[data-testid="stChatMessageAvatarUser"]') !== null);
+    }
+
+    function scrollLatestQaToTop(force = false) {
         try {
-            const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
-            if (!messages || messages.length === 0) return;
+            const userMsgs = getUserMessages();
+            if (!userMsgs.length) return;
 
-            let targetMsg = null;
-            for (let i = messages.length - 1; i >= 0; i--) {
-                const el = messages[i];
-                const isUser = el.querySelector('[data-testid="stChatMessageAvatarUser"]') !== null;
-                if (isUser) {
-                    targetMsg = el;
-                    break;
-                }
+            const currentCount = userMsgs.length;
+            if (!force && currentCount <= win._ftiLastQuestionCount) {
+                return;
             }
-            if (!targetMsg) return;
+            win._ftiLastQuestionCount = currentCount;
 
-            targetMsg.style.scrollMarginTop = '64px';
-            targetMsg.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            const latestUserMsg = userMsgs[userMsgs.length - 1];
+            latestUserMsg.style.scrollMarginTop = '56px';
+            latestUserMsg.scrollIntoView({ behavior: 'auto', block: 'start' });
         } catch (e) {}
     }
 
-    if (!window.parent._ftiQuestionScrollObserver) {
-        let scrollTimer = null;
-        window.parent._ftiQuestionScrollObserver = new MutationObserver(() => {
-            clearTimeout(scrollTimer);
-            scrollTimer = setTimeout(scrollLatestQuestionToTop, 180);
+    if (!win._ftiQuestionScrollObserver) {
+        let timer = null;
+        win._ftiQuestionScrollObserver = new MutationObserver(() => {
+            clearTimeout(timer);
+            timer = setTimeout(() => scrollLatestQaToTop(false), 220);
         });
-        window.parent._ftiQuestionScrollObserver.observe(doc.body, {
+        win._ftiQuestionScrollObserver.observe(doc.body, {
             childList: true,
             subtree: true
         });
     }
 
-    setTimeout(scrollLatestQuestionToTop, 150);
+    setTimeout(() => scrollLatestQaToTop(false), 200);
 })();
 </script>
 """
