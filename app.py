@@ -64,7 +64,7 @@ div:has(> iframe[height="0"]) {
     overflow-anchor: none !important;
 }
 [data-testid="stMainBlockContainer"] {
-    padding-bottom: 120px !important;
+    padding-bottom: 48px !important;
 }
 /* 사이드바 섹션·구분선 간격 축소 */
 section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
@@ -563,7 +563,6 @@ def pick_pdfs_with_ai(prompt, all_pdfs, key):
         return []
 
 @st.cache_data(show_spinner=False, max_entries=30)
-
 def get_pdf_pages_text(rel_path, file_id=None):
     """PDF 페이지별 순수 텍스트만 경량 추출해 메모리에 캐싱 (드라이브/로컬 겸용)"""
     pages = []
@@ -823,7 +822,6 @@ def _extract_folder_levels(pdf_item, records_map: dict | None = None) -> tuple[s
     folders = parts[:-1] if parts and parts[-1].lower().endswith(".pdf") else parts
     return name, folders[:4]
 
-
 _records_map = {}
 if "pdf_records" in locals() and isinstance(pdf_records, list):
     for _r in pdf_records:
@@ -850,92 +848,92 @@ with st.sidebar:
 
     _FTI_STORAGE_KEY = "fti_manual_selection_v1"
 
-# 1) URL 쿼리에 f1이 없고 아직 localStorage 동기화를 안 했으면 1회 읽어 쿼리에 반영
-if not st.query_params.get("f1") and not st.session_state.get("_fti_ls_bootstrapped"):
-    st.session_state["_fti_ls_bootstrapped"] = True
-    st_html(
-        f"""
-        <script>
-        (function() {{
-            try {{
-                const raw =
-                    (window.parent && window.parent.localStorage && window.parent.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
-                    (window.localStorage && window.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
-                    "";
-                if (!raw) return;
-                const data = JSON.parse(raw);
-                if (!data || !data.f1) return;
+    # 1) URL 쿼리에 f1이 없고 아직 localStorage 동기화를 안 했으면 1회 읽어 쿼리에 반영
+    if not st.query_params.get("f1") and not st.session_state.get("_fti_ls_bootstrapped"):
+        st.session_state["_fti_ls_bootstrapped"] = True
+        st_html(
+            f"""
+            <script>
+            (function() {{
+                try {{
+                    const raw =
+                        (window.parent && window.parent.localStorage && window.parent.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
+                        (window.localStorage && window.localStorage.getItem("{_FTI_STORAGE_KEY}")) ||
+                        "";
+                    if (!raw) return;
+                    const data = JSON.parse(raw);
+                    if (!data || !data.f1) return;
 
-                const pWin = window.parent || window;
-                const url = new URL(pWin.location.href);
-                let changed = false;
+                    const pWin = window.parent || window;
+                    const url = new URL(pWin.location.href);
+                    let changed = false;
 
-                if (data.f1 && url.searchParams.get("f1") !== String(data.f1)) {{
-                    url.searchParams.set("f1", String(data.f1));
-                    changed = true;
-                }}
-                if (data.f2 && url.searchParams.get("f2") !== String(data.f2)) {{
-                    url.searchParams.set("f2", String(data.f2));
-                    changed = true;
-                }}
-                if (data.f3 && url.searchParams.get("f3") !== String(data.f3)) {{
-                    url.searchParams.set("f3", String(data.f3));
-                    changed = true;
-                }}
-                if (Array.isArray(data.docs) && data.docs.length > 0) {{
-                    const joinedDocs = data.docs.join("||");
-                    if (url.searchParams.get("docs") !== joinedDocs) {{
-                        url.searchParams.set("docs", joinedDocs);
+                    if (data.f1 && url.searchParams.get("f1") !== String(data.f1)) {{
+                        url.searchParams.set("f1", String(data.f1));
                         changed = true;
                     }}
-                }}
-                if (changed) {{
-                    pWin.location.replace(url.toString());
-                }}
-            }} catch (e) {{}}
-        }})();
-        </script>
-        """,
-        height=0,
-    )
+                    if (data.f2 && url.searchParams.get("f2") !== String(data.f2)) {{
+                        url.searchParams.set("f2", String(data.f2));
+                        changed = true;
+                    }}
+                    if (data.f3 && url.searchParams.get("f3") !== String(data.f3)) {{
+                        url.searchParams.set("f3", String(data.f3));
+                        changed = true;
+                    }}
+                    if (Array.isArray(data.docs) && data.docs.length > 0) {{
+                        const joinedDocs = data.docs.join("||");
+                        if (url.searchParams.get("docs") !== joinedDocs) {{
+                            url.searchParams.set("docs", joinedDocs);
+                            changed = true;
+                        }}
+                    }}
+                    if (changed) {{
+                        pWin.location.replace(url.toString());
+                    }}
+                }} catch (e) {{}}
+            }})();
+            </script>
+            """,
+            height=0,
+        )
 
-# 2) 최초 1회: URL 쿼리(f1, f2, f3, docs)로부터 1~3차 폴더 및 세부 매뉴얼 세션 상태 복원
-if not st.session_state.get("_fti_selection_restored"):
-    _q_f1 = str(st.query_params.get("f1", "") or "").strip()
-    _q_f2 = str(st.query_params.get("f2", "") or "").strip()
-    _q_f3 = str(st.query_params.get("f3", "") or "").strip()
-    _q_docs = str(st.query_params.get("docs", "") or "").strip()
+    # 2) 최초 1회: URL 쿼리(f1, f2, f3, docs)로부터 1~3차 폴더 및 세부 매뉴얼 세션 상태 복원
+    if not st.session_state.get("_fti_selection_restored"):
+        _q_f1 = str(st.query_params.get("f1", "") or "").strip()
+        _q_f2 = str(st.query_params.get("f2", "") or "").strip()
+        _q_f3 = str(st.query_params.get("f3", "") or "").strip()
+        _q_docs = str(st.query_params.get("docs", "") or "").strip()
 
-    if _q_f1 or _q_f2 or _q_f3 or _q_docs:
-        st.session_state["_fti_selection_restored"] = True
-        _prefix: list[str] = []
-        _pool = parsed_manuals
-        for _idx, _target in enumerate([_q_f1, _q_f2, _q_f3], start=1):
-            if not _target:
-                break
-            _opts = sorted({
-                m["levels"][_idx - 1]
-                for m in _pool
-                if len(m["levels"]) >= _idx and m["levels"][:_idx - 1] == _prefix
-            })
-            if _target in _opts:
-                _k = f"folder_step_{_idx}_{'_'.join(_prefix) or 'root'}"
-                st.session_state[_k] = _target
-                _prefix.append(_target)
-                _pool = [
-                    m for m in _pool
-                    if len(m["levels"]) >= _idx and m["levels"][_idx - 1] == _target
-                ]
-            else:
-                break
+        if _q_f1 or _q_f2 or _q_f3 or _q_docs:
+            st.session_state["_fti_selection_restored"] = True
+            _prefix: list[str] = []
+            _pool = parsed_manuals
+            for _idx, _target in enumerate([_q_f1, _q_f2, _q_f3], start=1):
+                if not _target:
+                    break
+                _opts = sorted({
+                    m["levels"][_idx - 1]
+                    for m in _pool
+                    if len(m["levels"]) >= _idx and m["levels"][:_idx - 1] == _prefix
+                })
+                if _target in _opts:
+                    _k = f"folder_step_{_idx}_{'_'.join(_prefix) or 'root'}"
+                    st.session_state[_k] = _target
+                    _prefix.append(_target)
+                    _pool = [
+                        m for m in _pool
+                        if len(m["levels"]) >= _idx and m["levels"][_idx - 1] == _target
+                    ]
+                else:
+                    break
 
-        if _q_docs:
-            _pool_names = {m["name"] for m in _pool}
-            _restored_docs = [x for x in _q_docs.split("||") if x and x in _pool_names]
-            if _restored_docs:
-                st.session_state["fti_selected_pdfs"] = _restored_docs
-    elif st.session_state.get("_fti_ls_bootstrapped"):
-        st.session_state["_fti_selection_restored"] = True
+            if _q_docs:
+                _pool_names = {m["name"] for m in _pool}
+                _restored_docs = [x for x in _q_docs.split("||") if x and x in _pool_names]
+                if _restored_docs:
+                    st.session_state["fti_selected_pdfs"] = _restored_docs
+        elif st.session_state.get("_fti_ls_bootstrapped"):
+            st.session_state["_fti_selection_restored"] = True
 
     current_pool = parsed_manuals
     chosen_folder_path: list[str] = []
@@ -1599,79 +1597,10 @@ scroll_top_on_question_html = """
 <script>
 (function() {
     const win = window.parent || window;
-    const doc = win.document;
-    if (!doc) return;
-
-    if (typeof win._ftiLastQuestionCount !== 'number') {
-        win._ftiLastQuestionCount = 0;
+    if (win && win._ftiQuestionScrollObserver) {
+        try { win._ftiQuestionScrollObserver.disconnect(); } catch (e) {}
+        win._ftiQuestionScrollObserver = null;
     }
-
-    function getScrollParent(el) {
-        let cur = el ? el.parentElement : null;
-        while (cur && cur !== doc.body && cur !== doc.documentElement) {
-            const style = win.getComputedStyle(cur);
-            const overflowY = style.overflowY;
-            if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') && cur.scrollHeight > cur.clientHeight) {
-                return cur;
-            }
-            cur = cur.parentElement;
-        }
-        return doc.scrollingElement || doc.documentElement || doc.body;
-    }
-
-    function scrollToLatestAnchor() {
-    try {
-        const anchors = Array.from(doc.querySelectorAll('#fti-latest-user-anchor'));
-        if (!anchors.length) return;
-
-        const latestAnchor = anchors[anchors.length - 1];
-        const targetEl = latestAnchor.closest('[data-testid="stChatMessage"]') || latestAnchor;
-        const container = getScrollParent(targetEl);
-        const headerOffset = 48;
-
-        if (container === doc.body || container === doc.documentElement || container === doc.scrollingElement) {
-            const rect = targetEl.getBoundingClientRect();
-            const currentScroll = win.scrollY || container.scrollTop || 0;
-            const targetTop = Math.max(0, currentScroll + rect.top - headerOffset);
-            win.scrollTo({ top: targetTop, behavior: 'auto' });
-            container.scrollTop = targetTop;
-        } else {
-            const cRect = container.getBoundingClientRect();
-            const tRect = targetEl.getBoundingClientRect();
-            const targetTop = Math.max(0, container.scrollTop + (tRect.top - cRect.top) - headerOffset);
-            container.scrollTop = targetTop;
-        }
-    } catch (e) {}
-}
-
-    function scheduleScrollBurst() {
-        setTimeout(scrollToLatestAnchor, 250);
-        setTimeout(scrollToLatestAnchor, 800);
-        setTimeout(scrollToLatestAnchor, 1600);
-    }
-
-    function checkNewQuestion() {
-        const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
-        const count = anchors.length;
-        if (count > win._ftiLastQuestionCount) {
-            win._ftiLastQuestionCount = count;
-            scheduleScrollBurst();
-        }
-    }
-
-    if (!win._ftiQuestionScrollObserver) {
-        let timer = null;
-        win._ftiQuestionScrollObserver = new MutationObserver(() => {
-            clearTimeout(timer);
-            timer = setTimeout(checkNewQuestion, 150);
-        });
-        win._ftiQuestionScrollObserver.observe(doc.body, {
-            childList: true,
-            subtree: true
-        });
-    }
-
-    setTimeout(checkNewQuestion, 200);
 })();
 </script>
 """
@@ -1687,53 +1616,36 @@ raw_prompt = st.chat_input(
 )
 
 def scroll_to_message(msg_index):
-    """방금 한 질문을 위쪽으로 끌어올리고, 답변은 아래로 차분히 깔리도록 스크롤을 1회만 맞춤"""
+    """방금 한 질문의 시작 위치가 화면 상단에 오도록 1회만 맞춤"""
     import time
     nonce = time.time_ns()
     safe_html(f"""
     <script>
     // nonce: {nonce}
     (function() {{
-        let tries = 0;
-        let done = false;
-        let userScrolled = false;
-        const pWin = window.parent;
+        const pWin = window.parent || window;
         const doc = pWin.document;
+        if (!doc) return;
 
-        const stopScroll = () => {{
-            userScrolled = true;
-            done = true;
-        }};
-        pWin.addEventListener('wheel', stopScroll, {{ once: true, passive: true, capture: true }});
-        pWin.addEventListener('touchstart', stopScroll, {{ once: true, passive: true, capture: true }});
-
-        function getScrollContainer(el) {{
-            let cur = el.parentElement;
-            while (cur && cur !== doc.body) {{
-                const ov = pWin.getComputedStyle(cur).overflowY;
-                if ((ov === 'auto' || ov === 'scroll') && cur.scrollHeight > cur.clientHeight + 10) {{
-                    return cur;
-                }}
-                cur = cur.parentElement;
-            }}
-            return doc.scrollingElement || doc.documentElement;
-        }}
-
+        let tries = 0;
         const timer = setInterval(() => {{
             tries++;
-            if (done || userScrolled || tries > 10) {{
-                clearInterval(timer);
-                return;
-            }}
-            const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
-            const target = messages[{msg_index}];
+            const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
+            const target = anchors.length
+                ? (anchors[anchors.length - 1].closest('[data-testid="stChatMessage"]') || anchors[anchors.length - 1])
+                : doc.querySelectorAll('[data-testid="stChatMessage"]')[{msg_index}];
+
             if (target) {{
-                const scroller = getScrollContainer(target);
-                const sRect = scroller.getBoundingClientRect ? scroller.getBoundingClientRect() : {{ top: 0 }};
-                const tRect = target.getBoundingClientRect();
-                const topPos = scroller.scrollTop + (tRect.top - sRect.top) - 72;
-                scroller.scrollTo({{ top: Math.max(0, topPos), behavior: 'instant' }});
-                done = true;
+                try {{
+                    const rect = target.getBoundingClientRect();
+                    const topPos = (pWin.scrollY || doc.scrollingElement?.scrollTop || 0) + rect.top - 56;
+                    pWin.scrollTo({{ top: Math.max(0, topPos), behavior: 'instant' }});
+                    if (doc.scrollingElement) {{
+                        doc.scrollingElement.scrollTop = Math.max(0, topPos);
+                    }}
+                }} catch (e) {{}}
+                clearInterval(timer);
+            }} else if (tries >= 12) {{
                 clearInterval(timer);
             }}
         }}, 80);
