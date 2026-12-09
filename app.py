@@ -30,7 +30,10 @@ try:
 except ImportError:
     HAS_GDRIVE = False
 
-st.set_page_config(page_title="한단제어기술 인공지능 기술지원", page_icon="⚙️", layout="wide")
+from pathlib import Path
+import base64
+
+BASE_DIR = Path(__file__).parent
 
 _fti_icon_svg = """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="110" fill="#1e3a8a"/>
@@ -41,8 +44,105 @@ _fti_icon_svg = """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="5
 </svg>"""
 _fti_icon_b64 = base64.b64encode(_fti_icon_svg.encode("utf-8")).decode("utf-8")
 
-if not render_login_gate():
-    st.stop()
+def _svg_to_data_url(svg_text: str) -> str:
+    b64 = base64.b64encode(svg_text.strip().encode("utf-8")).decode("ascii")
+    return f"data:image/svg+xml;base64,{b64}"
+
+def _img_to_data_url(rel_path: str, mime: str = "image/png") -> str:
+    p = BASE_DIR / rel_path
+    if not p.exists():
+        return ""
+    b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+    return f"data:{mime};base64,{b64}"
+
+pc_icon_path = BASE_DIR / "icon_pc.png"
+pc_page_icon = str(pc_icon_path) if pc_icon_path.exists() else _svg_to_data_url(_fti_icon_svg)
+
+st.set_page_config(
+    page_title="한단제어기술",
+    page_icon=pc_page_icon,
+    layout="wide",
+)
+
+mobile_icon_url = _img_to_data_url("icon_mobile.png", "image/png") or _svg_to_data_url(_fti_icon_svg)
+pc_icon_url = _img_to_data_url("icon_pc.png", "image/png") or _svg_to_data_url(_fti_icon_svg)
+
+safe_html(
+    f"""
+    <script>
+    (function() {{
+        const pWin = window.parent || window;
+        const doc = pWin.document;
+        if (!doc || !doc.head) return;
+
+        const appName = "한단제어기술";
+        const mobileIcon = "{mobile_icon_url}";
+        const pcIcon = "{pc_icon_url}";
+
+        try {{ doc.title = appName; }} catch (e) {{}}
+
+        function upsertLink(rel, href, sizes) {{
+            let el = doc.querySelector(`link[rel="${{rel}}"]`);
+            if (!el) {{
+                el = doc.createElement("link");
+                el.rel = rel;
+                doc.head.appendChild(el);
+            }}
+            el.href = href;
+            if (sizes) el.sizes = sizes;
+        }}
+
+        if (pcIcon) {{
+            upsertLink("icon", pcIcon, "64x64");
+        }}
+        if (mobileIcon) {{
+            upsertLink("apple-touch-icon", mobileIcon, "512x512");
+            upsertLink("apple-touch-icon-precomposed", mobileIcon, "512x512");
+        }}
+
+        function upsertMeta(name, content) {{
+            let m = doc.querySelector(`meta[name="${{name}}"]`);
+            if (!m) {{
+                m = doc.createElement("meta");
+                m.name = name;
+                doc.head.appendChild(m);
+            }}
+            m.content = content;
+        }}
+
+        upsertMeta("apple-mobile-web-app-title", appName);
+        upsertMeta("application-name", appName);
+        upsertMeta("mobile-web-app-capable", "yes");
+
+        try {{
+            const isSvg = mobileIcon.startsWith("data:image/svg+xml");
+            const manifestObj = {{
+                name: appName,
+                short_name: appName,
+                start_url: pWin.location.href,
+                display: "standalone",
+                icons: mobileIcon ? [{{
+                    src: mobileIcon,
+                    sizes: "512x512",
+                    type: isSvg ? "image/svg+xml" : "image/png",
+                    purpose: "any"
+                }}] : []
+            }};
+            const blob = new Blob([JSON.stringify(manifestObj)], {{ type: "application/manifest+json" }});
+            const manifestUrl = URL.createObjectURL(blob);
+            let mLink = doc.querySelector('link[rel="manifest"]');
+            if (!mLink) {{
+                mLink = doc.createElement("link");
+                mLink.rel = "manifest";
+                doc.head.appendChild(mLink);
+            }}
+            mLink.href = manifestUrl;
+        }} catch (e) {{}}
+    }})();
+    </script>
+    """,
+    height=4,
+)
 
 st.markdown(f"""
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{_fti_icon_b64}">
