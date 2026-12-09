@@ -1432,6 +1432,24 @@ back_guard_html = """
             pushGuardState();
             showExitToast('뒤로가기를 한 번 더 누르면 FTI를 나갑니다.');
         });
+
+        let lastLtPressTime = 0;
+        const DOUBLE_LT_WINDOW_MS = 450;
+
+        win.document.addEventListener('keydown', function(e) {
+            if (e.key === '<') {
+                const now = Date.now();
+                if (now - lastLtPressTime <= DOUBLE_LT_WINDOW_MS) {
+                    lastLtPressTime = 0;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    win._ftiLastBackTime = 0;
+                    win.history.back();
+                } else {
+                    lastLtPressTime = now;
+                }
+            }
+        }, true);
     }
 
     setTimeout(pushGuardState, 100);
