@@ -1665,11 +1665,11 @@ if raw_prompt:
     """, height=0)
 
     with st.chat_message("user"):
-    if active_file:
-        for f in active_file:
-            render_file_badge(f)
-    st.markdown(corrected_input)
-    st.markdown('<div id="fti-latest-user-anchor" style="scroll-margin-top: 72px;"></div>', unsafe_allow_html=True)
+        if active_file:
+            for f in active_file:
+                render_file_badge(f)
+        st.markdown(corrected_input)
+        st.markdown('<div id="fti-latest-user-anchor" style="scroll-margin-top: 72px;"></div>', unsafe_allow_html=True)
 
     spinner_msg = f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..." if active_file else "FTI가 대답을 찾고 있습니다..."
     with st.chat_message("assistant"):
