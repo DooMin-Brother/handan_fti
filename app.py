@@ -906,14 +906,14 @@ _f2 = str(chosen_folder_path[1]).strip() if len(chosen_folder_path) > 1 else ""
 _f3 = str(chosen_folder_path[2]).strip() if len(chosen_folder_path) > 2 else ""
 
     # 최초 1회만 URL 쿼리의 docs 값을 세션에 반영 (candidate_pdfs가 있을 때만)
-    if candidate_pdfs and not st.session_state.get("_fti_docs_restored"):
-        _qp_docs = [
-            x for x in str(st.query_params.get("docs", "") or "").split("||")
-            if x and x in candidate_pdfs
-        ]
-        st.session_state["_fti_docs_restored"] = True
-        if _qp_docs:
-            st.session_state["fti_selected_pdfs"] = _qp_docs
+if candidate_pdfs and not st.session_state.get("_fti_docs_restored"):
+    _qp_docs = [
+        x for x in str(st.query_params.get("docs", "") or "").split("||")
+        if x and x in candidate_pdfs
+    ]
+    st.session_state["_fti_docs_restored"] = True
+    if _qp_docs:
+        st.session_state["fti_selected_pdfs"] = _qp_docs
 
     final_folder_label = " > ".join(chosen_folder_path) if chosen_folder_path else "전체 폴더"
     leaf_badge = " · 마지막 폴더" if reached_leaf_folder else ""
