@@ -1616,7 +1616,7 @@ raw_prompt = st.chat_input(
 )
 
 def scroll_to_message(msg_index):
-    """방금 한 질문의 시작 위치가 화면 상단에 오도록 1회만 맞춤"""
+    """폰/PC에서 질문이 상단에 오도록 맞추되, 답변 끝부분으로 끌려가는 것을 방지"""
     import time
     nonce = time.time_ns()
     safe_html(f"""
@@ -1627,28 +1627,53 @@ def scroll_to_message(msg_index):
         const doc = pWin.document;
         if (!doc) return;
 
-        let tries = 0;
-        const timer = setInterval(() => {{
-            tries++;
+        let userInteracted = false;
+        const markInteracted = () => {{ userInteracted = true; }};
+        pWin.addEventListener('touchstart', markInteracted, {{ passive: true, capture: true }});
+        pWin.addEventListener('wheel', markInteracted, {{ passive: true, capture: true }});
+
+        function applyTopAlign() {{
+            if (userInteracted) return;
             const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
+            const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
             const target = anchors.length
                 ? (anchors[anchors.length - 1].closest('[data-testid="stChatMessage"]') || anchors[anchors.length - 1])
-                : doc.querySelectorAll('[data-testid="stChatMessage"]')[{msg_index}];
+                : messages[{msg_index}];
+            if (!target) return;
 
-            if (target) {{
+            const rect = target.getBoundingClientRect();
+            const offset = 64;
+
+            // 1) 창(window) 스크롤 기준 정렬
+            const curWinY = pWin.scrollY || pWin.pageYOffset || 0;
+            const nextWinY = Math.max(0, curWinY + rect.top - offset);
+            try {{ pWin.scrollTo({{ top: nextWinY, behavior: 'instant' }}); }} catch (e) {{}}
+
+            // 2) 문서/메인 컨테이너 스크롤 기준 정렬
+            const candidates = [
+                doc.scrollingElement,
+                doc.documentElement,
+                doc.body,
+                doc.querySelector('[data-testid="stAppViewContainer"]'),
+                doc.querySelector('[data-testid="stMain"]')
+            ];
+            for (const el of candidates) {{
+                if (!el) continue;
                 try {{
-                    const rect = target.getBoundingClientRect();
-                    const topPos = (pWin.scrollY || doc.scrollingElement?.scrollTop || 0) + rect.top - 56;
-                    pWin.scrollTo({{ top: Math.max(0, topPos), behavior: 'instant' }});
-                    if (doc.scrollingElement) {{
-                        doc.scrollingElement.scrollTop = Math.max(0, topPos);
+                    const elRect = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ top: 0 }};
+                    const delta = (el === doc.body || el === doc.documentElement || el === doc.scrollingElement)
+                        ? rect.top - offset
+                        : (rect.top - elRect.top) - offset;
+                    if (Math.abs(delta) > 4 && el.scrollHeight > el.clientHeight) {{
+                        el.scrollTop = Math.max(0, el.scrollTop + delta);
                     }}
                 }} catch (e) {{}}
-                clearInterval(timer);
-            }} else if (tries >= 12) {{
-                clearInterval(timer);
             }}
-        }}, 80);
+        }}
+
+        [120, 400, 850].forEach((delay) => {{
+            setTimeout(applyTopAlign, delay);
+        }});
     }})();
     </script>
     """, height=0)
