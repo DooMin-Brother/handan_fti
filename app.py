@@ -1453,6 +1453,7 @@ back_guard_html = """
     }
 
     setTimeout(pushGuardState, 100);
+    setTimeout(pushGuardState, 400);
 })();
 </script>
 """
