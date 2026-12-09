@@ -71,72 +71,77 @@ safe_html(
     f"""
     <script>
     (function() {{
-        const pWin = window.parent || window;
-        const doc = pWin.document;
-        if (!doc || !doc.head) return;
-
         const appName = "한단제어기술";
         const mobileIcon = "{mobile_icon_url}";
         const pcIcon = "{pc_icon_url}";
 
-        try {{ doc.title = appName; }} catch (e) {{}}
+        function applyBranding(doc, win) {{
+            if (!doc || !doc.head) return;
 
-        function upsertLink(rel, href, sizes) {{
-            let el = doc.querySelector(`link[rel="${{rel}}"]`);
-            if (!el) {{
-                el = doc.createElement("link");
-                el.rel = rel;
-                doc.head.appendChild(el);
+            try {{ doc.title = appName; }} catch (e) {{}}
+
+            function upsertMeta(name, content) {{
+                let m = doc.querySelector(`meta[name="${{name}}"]`);
+                if (!m) {{
+                    m = doc.createElement("meta");
+                    m.setAttribute("name", name);
+                    doc.head.appendChild(m);
+                }}
+                m.setAttribute("content", content);
             }}
-            el.href = href;
-            if (sizes) el.sizes = sizes;
-        }}
 
-        if (pcIcon) {{
-            upsertLink("icon", pcIcon, "64x64");
-        }}
-        if (mobileIcon) {{
-            upsertLink("apple-touch-icon", mobileIcon, "512x512");
-            upsertLink("apple-touch-icon-precomposed", mobileIcon, "512x512");
-        }}
+            upsertMeta("application-name", appName);
+            upsertMeta("apple-mobile-web-app-title", appName);
+            upsertMeta("mobile-web-app-capable", "yes");
+            upsertMeta("apple-mobile-web-app-capable", "yes");
 
-        function upsertMeta(name, content) {{
-            let m = doc.querySelector(`meta[name="${{name}}"]`);
-            if (!m) {{
-                m = doc.createElement("meta");
-                m.name = name;
-                doc.head.appendChild(m);
+            function upsertLink(rel, href, sizes) {{
+                if (!href) return;
+                let el = doc.querySelector(`link[rel="${{rel}}"]`);
+                if (!el) {{
+                    el = doc.createElement("link");
+                    el.setAttribute("rel", rel);
+                    doc.head.appendChild(el);
+                }}
+                el.setAttribute("href", href);
+                if (sizes) el.setAttribute("sizes", sizes);
             }}
-            m.content = content;
+
+            upsertLink("icon", pcIcon || mobileIcon, "64x64");
+            upsertLink("apple-touch-icon", mobileIcon || pcIcon, "512x512");
+
+            try {{
+                const iconSrc = mobileIcon || pcIcon;
+                const isSvg = iconSrc && iconSrc.startsWith("data:image/svg+xml");
+                const manifest = {{
+                    name: appName,
+                    short_name: appName,
+                    start_url: (win && win.location && win.location.href) ? win.location.href : "/",
+                    display: "standalone",
+                    icons: iconSrc ? [{{
+                        src: iconSrc,
+                        sizes: "512x512",
+                        type: isSvg ? "image/svg+xml" : "image/png",
+                        purpose: "any"
+                    }}] : []
+                }};
+                const manifestDataUrl = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifest));
+                let mLink = doc.querySelector('link[rel="manifest"]');
+                if (!mLink) {{
+                    mLink = doc.createElement("link");
+                    mLink.setAttribute("rel", "manifest");
+                    doc.head.appendChild(mLink);
+                }}
+                mLink.setAttribute("href", manifestDataUrl);
+            }} catch (e) {{}}
         }}
 
-        upsertMeta("apple-mobile-web-app-title", appName);
-        upsertMeta("application-name", appName);
-        upsertMeta("mobile-web-app-capable", "yes");
-
+        const pWin = window.parent || window;
+        applyBranding(document, window);
         try {{
-            const isSvg = mobileIcon.startsWith("data:image/svg+xml");
-            const manifestObj = {{
-                name: appName,
-                short_name: appName,
-                start_url: pWin.location.href,
-                display: "standalone",
-                icons: mobileIcon ? [{{
-                    src: mobileIcon,
-                    sizes: "512x512",
-                    type: isSvg ? "image/svg+xml" : "image/png",
-                    purpose: "any"
-                }}] : []
-            }};
-            const blob = new Blob([JSON.stringify(manifestObj)], {{ type: "application/manifest+json" }});
-            const manifestUrl = URL.createObjectURL(blob);
-            let mLink = doc.querySelector('link[rel="manifest"]');
-            if (!mLink) {{
-                mLink = doc.createElement("link");
-                mLink.rel = "manifest";
-                doc.head.appendChild(mLink);
+            if (pWin && pWin.document) {{
+                applyBranding(pWin.document, pWin);
             }}
-            mLink.href = manifestUrl;
         }} catch (e) {{}}
     }})();
     </script>
