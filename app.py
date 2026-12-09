@@ -1709,7 +1709,7 @@ if raw_prompt:
     """, height=0)
 
     with latest_turn_area:
-        st.markdown('<div id="fti-top-anchor"></div>', unsafe_allow_html=True)
+        st.markdown('<div id="fti-top-anchor" style="scroll-margin-top: 20px;"></div>', unsafe_allow_html=True)
         with st.chat_message("user"):
             if active_file:
                 for f in active_file:
@@ -1733,6 +1733,7 @@ if raw_prompt:
                     speak_answer_fast(answer_text)
 
             # 문자·음성 출력 후 질문과 답변 맨 앞이 화면 상단에 오도록 고정
+            # 응답 완료 후 질문·답변 맨 앞이 화면 상단에 오도록 고정
             safe_html("""
             <script>
             (function() {
@@ -1740,7 +1741,7 @@ if raw_prompt:
                 const doc = pWin.document;
                 if (!doc) return;
 
-                function jumpToTopStart() {
+                function goLatestTop() {
                     try {
                         const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
                         if (ta && doc.activeElement === ta) {
@@ -1748,7 +1749,7 @@ if raw_prompt:
                         }
                     } catch (e) {}
 
-                    try { pWin.scrollTo(0, 0); } catch (e) {}
+                    try { pWin.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
 
                     const anchor = doc.getElementById('fti-top-anchor');
                     if (anchor) {
@@ -1757,20 +1758,29 @@ if raw_prompt:
                         } catch (e) {}
                     }
 
-                    const allEls = doc.querySelectorAll('div, section, main');
-                    for (let i = 0; i < allEls.length; i++) {
-                        const el = allEls[i];
-                        if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight + 50) {
-                            try { el.scrollTop = 0; } catch (e) {}
-                        }
+                    const containers = [
+                        doc.scrollingElement,
+                        doc.documentElement,
+                        doc.body,
+                        doc.querySelector('[data-testid="stMain"]'),
+                        doc.querySelector('[data-testid="stAppViewContainer"]')
+                    ].filter(Boolean);
+
+                    for (const el of containers) {
+                        try {
+                            if (el.scrollHeight > el.clientHeight + 2) {
+                                el.scrollTop = 0;
+                            }
+                        } catch (e) {}
                     }
                 }
 
-                jumpToTopStart();
-                [100, 350, 800, 1500, 2500].forEach((ms) => setTimeout(jumpToTopStart, ms));
+                goLatestTop();
+                requestAnimationFrame(goLatestTop);
+                [100, 350, 800, 1500].forEach((ms) => setTimeout(goLatestTop, ms));
             })();
             </script>
-            """, height=0)
+            """, height=4)
 
         if len(st.session_state.messages) >= 4:
             st.markdown("---")
