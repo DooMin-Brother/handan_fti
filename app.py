@@ -1483,42 +1483,42 @@ scroll_top_on_question_html = """
         return doc.scrollingElement || doc.documentElement || doc.body;
     }
 
-    function getUserMessages() {
-        const allMsgs = Array.from(doc.querySelectorAll('[data-testid="stChatMessage"]'));
-        return allMsgs.filter(el => el.querySelector('[data-testid="stChatMessageAvatarUser"]') !== null);
-    }
-
-    function placeLatestQuestionAtTop() {
+    function scrollToLatestAnchor() {
         try {
-            const userMsgs = getUserMessages();
-            if (!userMsgs.length) return;
+            const anchors = Array.from(doc.querySelectorAll('#fti-latest-user-anchor'));
+            if (!anchors.length) return;
 
-            const latestUserMsg = userMsgs[userMsgs.length - 1];
-            const container = getScrollParent(latestUserMsg);
-            const headerOffset = 68;
+            const latestAnchor = anchors[anchors.length - 1];
+            const container = getScrollParent(latestAnchor);
+            const headerOffset = 72;
 
             if (container === doc.body || container === doc.documentElement || container === doc.scrollingElement) {
-                const rect = latestUserMsg.getBoundingClientRect();
-                const targetTop = Math.max(0, (win.scrollY || container.scrollTop || 0) + rect.top - headerOffset);
+                const rect = latestAnchor.getBoundingClientRect();
+                const currentScroll = win.scrollY || container.scrollTop || 0;
+                const targetTop = Math.max(0, currentScroll + rect.top - headerOffset);
                 win.scrollTo({ top: targetTop, behavior: 'auto' });
                 container.scrollTop = targetTop;
             } else {
                 const cRect = container.getBoundingClientRect();
-                const mRect = latestUserMsg.getBoundingClientRect();
-                const targetTop = Math.max(0, container.scrollTop + (mRect.top - cRect.top) - headerOffset);
+                const aRect = latestAnchor.getBoundingClientRect();
+                const targetTop = Math.max(0, container.scrollTop + (aRect.top - cRect.top) - headerOffset);
                 container.scrollTop = targetTop;
             }
         } catch (e) {}
     }
 
-    function onDomMutated() {
-        const userMsgs = getUserMessages();
-        const currentCount = userMsgs.length;
-        if (currentCount > win._ftiLastQuestionCount) {
-            win._ftiLastQuestionCount = currentCount;
-            setTimeout(placeLatestQuestionAtTop, 150);
-            setTimeout(placeLatestQuestionAtTop, 600);
-            setTimeout(placeLatestQuestionAtTop, 1200);
+    function scheduleScrollBurst() {
+        setTimeout(scrollToLatestAnchor, 250);
+        setTimeout(scrollToLatestAnchor, 800);
+        setTimeout(scrollToLatestAnchor, 1600);
+    }
+
+    function checkNewQuestion() {
+        const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
+        const count = anchors.length;
+        if (count > win._ftiLastQuestionCount) {
+            win._ftiLastQuestionCount = count;
+            scheduleScrollBurst();
         }
     }
 
@@ -1526,7 +1526,7 @@ scroll_top_on_question_html = """
         let timer = null;
         win._ftiQuestionScrollObserver = new MutationObserver(() => {
             clearTimeout(timer);
-            timer = setTimeout(onDomMutated, 120);
+            timer = setTimeout(checkNewQuestion, 150);
         });
         win._ftiQuestionScrollObserver.observe(doc.body, {
             childList: true,
@@ -1534,11 +1534,12 @@ scroll_top_on_question_html = """
         });
     }
 
-    setTimeout(onDomMutated, 250);
+    setTimeout(checkNewQuestion, 200);
 })();
 </script>
 """
 safe_html(scroll_top_on_question_html, height=0)
+
 # ---------------------------------------------------------
 # [4] 질문 처리, FTI 대답 생성 및 음성 출력
 # ---------------------------------------------------------
@@ -1664,10 +1665,11 @@ if raw_prompt:
     """, height=0)
 
     with st.chat_message("user"):
-        if active_file:
-            for f in active_file:
-                render_file_badge(f)
-        st.markdown(corrected_input)
+    if active_file:
+        for f in active_file:
+            render_file_badge(f)
+    st.markdown(corrected_input)
+    st.markdown('<div id="fti-latest-user-anchor" style="scroll-margin-top: 72px;"></div>', unsafe_allow_html=True)
 
     spinner_msg = f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..." if active_file else "FTI가 대답을 찾고 있습니다..."
     with st.chat_message("assistant"):
