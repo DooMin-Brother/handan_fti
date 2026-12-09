@@ -1616,7 +1616,7 @@ raw_prompt = st.chat_input(
 )
 
 def scroll_to_message(msg_index):
-    """답변 생성 직후 즉시 이동하고, 음성 시작/오디오 변화 시에도 위치가 어긋나지 않게 고정"""
+    """맨 뒤로 튕기는 과정을 최소화하고 질문·답변 시작 위치가 바로 상단에 오도록 즉시 정렬"""
     import time
     nonce = time.time_ns()
     safe_html(f"""
@@ -1627,7 +1627,7 @@ def scroll_to_message(msg_index):
         const doc = pWin.document;
         if (!doc) return;
 
-        function jumpToTarget() {{
+        function snapToQuestionTop() {{
             const anchors = doc.querySelectorAll('#fti-latest-user-anchor');
             const messages = doc.querySelectorAll('[data-testid="stChatMessage"]');
             const target = anchors.length
@@ -1637,10 +1637,6 @@ def scroll_to_message(msg_index):
 
             const offset = 56;
             const rect = target.getBoundingClientRect();
-
-            try {{
-                target.scrollIntoView({{ block: 'start', behavior: 'instant' }});
-            }} catch (e) {{}}
 
             const scrollers = [
                 doc.querySelector('[data-testid="stMain"]'),
@@ -1652,12 +1648,12 @@ def scroll_to_message(msg_index):
 
             for (const el of scrollers) {{
                 try {{
-                    if (el.scrollHeight <= el.clientHeight + 4) continue;
+                    if (el.scrollHeight <= el.clientHeight + 2) continue;
                     const elRect = el.getBoundingClientRect ? el.getBoundingClientRect() : {{ top: 0 }};
                     const delta = (el === doc.body || el === doc.documentElement || el === doc.scrollingElement)
                         ? rect.top - offset
                         : (rect.top - elRect.top) - offset;
-                    if (Math.abs(delta) > 2) {{
+                    if (Math.abs(delta) > 1) {{
                         el.scrollTop = Math.max(0, el.scrollTop + delta);
                     }}
                 }} catch (e) {{}}
@@ -1669,13 +1665,13 @@ def scroll_to_message(msg_index):
             }} catch (e) {{}}
         }}
 
-        // 답변 렌더링 직후 즉시 맞추고, 오디오/레이아웃 안정화 구간에서도 보정
-        [30, 180, 500, 1000].forEach((ms) => {{
-            setTimeout(jumpToTarget, ms);
+        snapToQuestionTop();
+        requestAnimationFrame(snapToQuestionTop);
+        [20, 80, 220, 500].forEach((ms) => {{
+            setTimeout(snapToQuestionTop, ms);
         }});
 
-        // 음성 시작/정지 동작 시에도 위치가 틀어지면 바로 복귀
-        pWin._ftiJumpToLatestMessage = jumpToTarget;
+        pWin._ftiJumpToLatestMessage = snapToQuestionTop;
     }})();
     </script>
     """, height=0)
