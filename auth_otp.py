@@ -1,364 +1,203 @@
-import json
-import os
-import urllib.error
-import urllib.request
+import random
+import smtplib
+import time
+from email.mime.text import MIMEText
+from typing import Any
+
 import streamlit as st
 
+from access_control import check_user_and_otp_status, evaluate_and_sync_access
 
-def _get_webhook_url() -> str:
-    try:
-        if "AUTH_WEBHOOK_URL" in st.secrets:
-            return str(st.secrets["AUTH_WEBHOOK_URL"]).strip()
-    except Exception:
-        pass
-    return str(os.environ.get("AUTH_WEBHOOK_URL") or "").strip()
+OTP_EXPIRE_SECONDS = 300  # 5분
 
 
-def call_auth_webhook(payload: dict, timeout: int = 30) -> dict:
-    webhook_url = _get_webhook_url()
-    if not webhook_url:
-        return {
-            "ok": False,
-            "message": "인증 웹훅 URL(AUTH_WEBHOOK_URL)이 설정되지 않았습니다.",
-        }
+def _send_otp_email(to_email: str, otp_code: str) -> tuple[bool, str]:
+    host = st.secrets.get("SMTP_HOST", "")
+    port = int(st.secrets.get("SMTP_PORT", 465))
+    user = st.secrets.get("SMTP_USER", "")
+    password = st.secrets.get("SMTP_PASS", "")
+    from_addr = st.secrets.get("SMTP_FROM", user)
 
-    req = urllib.request.Request(
-        webhook_url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json; charset=utf-8"},
-        method="POST",
+    if not (host and user and password):
+        return False, "SMTP 설정(SMTP_HOST, SMTP_USER, SMTP_PASS)이 secrets.toml에 없습니다."
+
+    subject = "[한단제어기술 FTI] 이메일 인증번호 안내"
+    body = (
+        f"안녕하세요, 한단제어기술 FA AI 기술지원(FTI)입니다.\n\n"
+        f"요청하신 이메일 인증번호 6자리는 다음과 같습니다.\n\n"
+        f"  인증번호: {otp_code}\n\n"
+        f"5분 이내에 화면에 입력해 주세요.\n"
+        f"감사합니다."
     )
+    msg = MIMEText(body, _charset="utf-8")
+    msg["Subject"] = subject
+    msg["From"] = from_addr
+    msg["To"] = to_email
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw_text = resp.read().decode("utf-8", errors="replace").strip()
-            if not raw_text:
-                return {"ok": False, "message": "서버로부터 빈 응답을 받았습니다."}
-            parsed = json.loads(raw_text)
-            if isinstance(parsed, dict):
-                return parsed
-            return {"ok": False, "message": "서버 응답 형식이 올바르지 않습니다."}
-    except urllib.error.HTTPError as e:
-        return {"ok": False, "message": f"HTTP 오류 ({e.code}): {e.reason}"}
-    except urllib.error.URLError as e:
-        return {"ok": False, "message": f"네트워크 연결 오류: {e.reason}"}
-    except json.JSONDecodeError:
-        return {"ok": False, "message": "서버 응답(JSON) 파싱에 실패했습니다."}
+        with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+            server.login(user, password)
+            server.sendmail(from_addr, [to_email], msg.as_string())
+        return True, "인증번호가 이메일로 발송되었습니다."
     except Exception as e:
-        return {"ok": False, "message": f"인증 서버 통신 오류: {e}"}
+        return False, f"이메일 발송 실패: {e}"
 
 
-def ensure_auth_state() -> None:
-    defaults = {
-        "authenticated": False,
-        "otp_sent": False,
-        "show_free_register": False,
-        "pending_email": "",
-        "company_hint": "",
-        "is_new_user": False,
-        "is_contract_domain": False,
-        "reg_company_name": "",
-        "reg_user_name": "",
-        "reg_phone": "",
-        "user_email": "",
-        "user_company": "",
-        "allowed_products": "HANDAN",
-        "expire_date": "",
-        "user_status": "",
-    }
-    for k, v in defaults.items():
-        if k not in st.session_state:
-            st.session_state[k] = v
+def _issue_otp(email: str) -> tuple[bool, str]:
+    code = f"{random.randint(100000, 999999)}"
+    ok, msg = _send_otp_email(email, code)
+    if ok:
+        st.session_state["otp_pending_email"] = email
+        st.session_state["otp_code"] = code
+        st.session_state["otp_issued_at"] = time.time()
+    return ok, msg
 
 
-def _activate_session_from_response(res: dict, email: str, company_fallback: str = "") -> None:
-    st.session_state["authenticated"] = True
-    st.session_state["otp_sent"] = False
-    st.session_state["show_free_register"] = False
-    st.session_state["user_email"] = res.get("email", email)
-    st.session_state["user_company"] = res.get("company") or res.get("company_name") or company_fallback
-    st.session_state["allowed_products"] = res.get("allowed_products", "HANDAN")
-    st.session_state["expire_date"] = res.get("expire_date", "")
-    st.session_state["user_status"] = res.get("status", "무료사용")
+def _verify_otp(email: str, input_code: str) -> tuple[bool, str]:
+    pending_email = st.session_state.get("otp_pending_email", "")
+    saved_code = st.session_state.get("otp_code", "")
+    issued_at = float(st.session_state.get("otp_issued_at", 0))
+
+    if pending_email != email or not saved_code:
+        return False, "먼저 인증번호 발송 버튼을 눌러주세요."
+    if time.time() - issued_at > OTP_EXPIRE_SECONDS:
+        return False, "인증번호 유효 시간(5분)이 만료되었습니다. 다시 발송해 주세요."
+    if input_code.strip() != saved_code:
+        return False, "인증번호가 일치하지 않습니다."
+    return True, "인증 완료"
 
 
-def _render_free_register_form(
-    email_default: str = "",
-    company_default: str = "",
-    key_prefix: str = "free",
-) -> bool:
-    st.info(
-        "무료 사용 등록을 하면 할 때마다 **5일간** 무료로 이용하실 수 있으며, "
-        "무료 등록은 **30회**까지 가능합니다."
+def render_auth_gate(domains_ws: Any = None, users_ws: Any = None) -> dict[str, Any] | None:
+    if st.session_state.get("authenticated_user"):
+        return st.session_state["authenticated_user"]
+
+    st.markdown("## 한단제어기술 FA AI 기술지원 (FTI) 접속")
+    st.caption(
+        "• 무료 사용자: 5일 단위 최대 30회 이용 (신규·갱신 시 이메일 인증)\n"
+        "• 연간 멤버십: 개인 등록은 최초 1회 인증으로 1년 이용 / 회사 등록은 30일마다 이메일 인증"
     )
-    st.caption("회사명과 사용자 이름을 입력하면 바로 이용하실 수 있습니다.")
 
-    reg_email = st.text_input(
+    # 1단계: 이메일 입력 및 회원 상태 확인
+    default_email = st.session_state.get("last_input_email", "")
+    email = st.text_input(
         "사용자 이메일 주소 *",
-        value=email_default,
-        placeholder="example@company.co.kr",
-        key=f"{key_prefix}_email_input",
+        value=default_email,
+        placeholder="name@company.co.kr",
+        autocomplete="email",
+        key="auth_email_input",
     ).strip().lower()
-    company_input = st.text_input(
-        "회사명 *",
-        value=company_default,
-        placeholder="예: 한단제어기술",
-        key=f"{key_prefix}_company_input",
-    ).strip()
-    username_input = st.text_input(
-        "사용자 이름 *",
-        placeholder="예: 김두민",
-        key=f"{key_prefix}_username_input",
-    ).strip()
-    phone_input = st.text_input(
-        "전화번호",
-        placeholder="예: 010-1234-5678",
-        key=f"{key_prefix}_phone_input",
-    ).strip()
 
-    if st.button("무료 사용 등록 및 바로 시작", type="primary", use_container_width=True, key=f"btn_{key_prefix}_submit"):
-        if not reg_email or "@" not in reg_email:
-            st.warning("올바른 이메일 주소를 입력해 주세요.")
-            return False
-        if not company_input:
-            st.warning("회사명을 입력해 주세요.")
-            return False
-        if not username_input:
-            st.warning("사용자 이름을 입력해 주세요.")
-            return False
+    if st.button("접속하기", type="primary", use_container_width=True):
+        if not email or "@" not in email:
+            st.error("올바른 이메일 주소를 입력해 주세요.")
+            return None
 
-        st.session_state["pending_email"] = reg_email
-        st.session_state["reg_company_name"] = company_input
-        st.session_state["reg_user_name"] = username_input
-        st.session_state["reg_phone"] = phone_input
+        st.session_state["last_input_email"] = email
+        status = check_user_and_otp_status(domains_ws, users_ws, email)
+        st.session_state["auth_check_status"] = status
+        st.session_state["auth_check_email"] = email
 
-        with st.spinner("무료 사용 등록 처리 중..."):
-            res = call_auth_webhook({
-                "action": "register_free",
-                "email": reg_email,
-                "company_name": company_input,
-                "user_name": username_input,
-                "phone": phone_input,
-            })
+        # OTP가 필요 없는 경우 즉시 입장
+        if not status["need_otp"]:
+            prof = status["profile"]
+            access = evaluate_and_sync_access(
+                domains_ws=domains_ws,
+                users_ws=users_ws,
+                user_email=email,
+                user_name=prof.get("user_name", ""),
+                company_name=prof.get("company_name", ""),
+                phone=prof.get("phone", ""),
+                otp_verified_now=False,
+            )
+            if not access.get("allowed", False):
+                st.error(access.get("status_badge", "이용 권한이 없습니다."))
+                return None
+            user_info = {"email": email, **prof, **access}
+            st.session_state["authenticated_user"] = user_info
+            st.rerun()
 
-        if not res.get("ok"):
-            # 일부 웹훅이 register_free 액션만 별도 구분할 수 있으므로 request_access 폴백 시도
-            res = call_auth_webhook({
-                "action": "request_access",
-                "email": reg_email,
-                "company_name": company_input,
-                "user_name": username_input,
-                "phone": phone_input,
-            })
+    # 2단계: OTP 인증이 필요한 경우 (신규 무료 / 5일 갱신 / 개인 최초 / 회사 30일 경과)
+    status = st.session_state.get("auth_check_status")
+    checked_email = st.session_state.get("auth_check_email", "")
 
-        if not res.get("ok"):
-            st.error(res.get("message", "무료 사용 등록에 실패했습니다."))
-            return False
+    if status and checked_email == email and status.get("need_otp"):
+        st.divider()
+        st.info(status.get("reason", "이메일 인증이 필요합니다."))
 
-        _activate_session_from_response(res, reg_email, company_fallback=company_input)
-        st.rerun()
+        prof = status.get("profile", {})
+        company_name = st.text_input(
+            "회사명 *",
+            value=prof.get("company_name", ""),
+            placeholder="예: 한단제어기술",
+            autocomplete="organization",
+            key="auth_company_input",
+        ).strip()
+        user_name = st.text_input(
+            "사용자 이름 *",
+            value=prof.get("user_name", ""),
+            placeholder="예: 김두민",
+            autocomplete="name",
+            key="auth_name_input",
+        ).strip()
+        phone = st.text_input(
+            "전화번호",
+            value=prof.get("phone", ""),
+            placeholder="예: 010-1234-5678",
+            autocomplete="tel",
+            key="auth_phone_input",
+        ).strip()
 
-    return False
+        col1, col2 = st.columns([1, 1])
+        with col1:
+            if st.button("인증번호 발송", use_container_width=True):
+                ok, msg = _issue_otp(email)
+                if ok:
+                    st.success(msg)
+                else:
+                    st.error(msg)
 
-
-def render_auth_gate() -> bool:
-    ensure_auth_state()
-
-    if st.session_state.get("authenticated"):
-        return True
-
-    if not st.session_state["otp_sent"]:
-        tab_login, tab_free, tab_membership = st.tabs(
-            ["등록 사용자 접속", "무료 사용 등록", "연간 멤버십 등록"]
+        otp_input = st.text_input(
+            "이메일로 받은 인증번호 6자리 *",
+            max_chars=6,
+            placeholder="6자리 숫자 입력",
+            autocomplete="one-time-code",
+            key="auth_otp_code_input",
         )
 
-        with tab_login:
-            st.caption(
-                "기존 등록 사용자는 이메일 주소만 입력하면 접속됩니다. "
-                "미가입자는 무료 사용 등록 후 바로 이용하실 수 있습니다."
-            )
-            login_email = st.text_input(
-                "사용자 이메일 주소",
-                value=st.session_state["pending_email"],
-                placeholder="example@company.co.kr",
-                key="login_email_input",
-            ).strip().lower()
+        with col2:
+            if st.button("인증 확인 및 접속", type="primary", use_container_width=True):
+                if not status.get("exists") and (not company_name or not user_name):
+                    st.error("신규 등록 시 회사명과 사용자 이름을 입력해 주세요.")
+                    return None
+                ok, msg = _verify_otp(email, otp_input)
+                if not ok:
+                    st.error(msg)
+                    return None
 
-            if st.button("접속하기", type="primary", use_container_width=True, key="btn_login_access"):
-                if not login_email or "@" not in login_email:
-                    st.warning("올바른 이메일 주소를 입력해 주세요.")
-                    return False
+                access = evaluate_and_sync_access(
+                    domains_ws=domains_ws,
+                    users_ws=users_ws,
+                    user_email=email,
+                    user_name=user_name,
+                    company_name=company_name,
+                    phone=phone,
+                    otp_verified_now=True,
+                )
+                if not access.get("allowed", False):
+                    st.error(access.get("status_badge", "이용 권한이 없습니다."))
+                    return None
 
-                st.session_state["pending_email"] = login_email
-
-                with st.spinner("등록 상태 확인 중..."):
-                    res = call_auth_webhook({
-                        "action": "request_access",
-                        "email": login_email,
-                    })
-
-                if not res.get("ok"):
-                    st.session_state["show_free_register"] = True
-                    st.session_state["is_new_user"] = True
-                    st.rerun()
-
-                is_new = bool(res.get("is_new_user", False))
-                need_otp = bool(res.get("need_otp", False))
-
-                if not is_new and not need_otp:
-                    _activate_session_from_response(res, login_email)
-                    st.rerun()
-
-                if is_new:
-                    st.session_state["show_free_register"] = True
-                    st.session_state["is_new_user"] = True
-                    st.session_state["company_hint"] = str(res.get("company_hint") or "").strip()
-                    st.rerun()
-
-                if need_otp:
-                    st.session_state["company_hint"] = str(res.get("company_hint") or "").strip()
-                    st.session_state["otp_sent"] = True
-                    st.session_state["is_contract_domain"] = bool(res.get("is_contract_domain", False))
-                    st.rerun()
-
-                _activate_session_from_response(res, login_email)
+                user_info = {
+                    "email": email,
+                    "company_name": company_name or access.get("company_name", ""),
+                    "user_name": user_name,
+                    "phone": phone,
+                    **access,
+                }
+                st.session_state["authenticated_user"] = user_info
                 st.rerun()
 
-            if st.session_state.get("show_free_register"):
-                st.divider()
-                st.markdown("#### 미가입자 확인됨 — 무료 사용 등록")
-                _render_free_register_form(
-                    email_default=st.session_state.get("pending_email", login_email),
-                    company_default=st.session_state.get("company_hint", ""),
-                    key_prefix="login_inline_free",
-                )
-                if st.button("접속 화면으로 돌아가기", key="btn_reset_free_inline"):
-                    st.session_state["show_free_register"] = False
-                    st.rerun()
+    return None
 
-        with tab_free:
-            _render_free_register_form(
-                email_default=st.session_state.get("pending_email", ""),
-                company_default=st.session_state.get("company_hint", ""),
-                key_prefix="tab_free",
-            )
 
-        with tab_membership:
-            st.markdown("### 연간 멤버십 안내")
-            st.info(
-                "연간 멤버십은 **입금 확인 즉시** 이용 권한이 활성화되며, "
-                "**세금계산서는 매월 말일에 일괄 발행**됩니다."
-            )
-            st.markdown(
-                """
-- **개인 사용자:** `100,000원 / 년` (VAT 별도)
-- **회사 (법인 · 개인사업자):**
-  - **10인 미만:** `사용자 수 × 80,000원 / 년` (VAT 별도)
-  - **10인 이상:** 별도 계약
-- **입금 계좌:** `기업은행 356-010425-01-010 (예금주: 한단제어기술)`
-- **등록 절차:**
-  1. 위 계좌로 멤버십 비용을 먼저 입금해 주세요. (**입금자명은 반드시 '회사명' 또는 '신청자 성함'**으로 기재)
-  2. 아래 신청 정보를 제출하신 뒤 **사업자등록증 사본**을 보내주시면 확인 즉시 활성화해 드립니다.
-- **접수 및 문의**
-  - 전화 : `031-478-4970`
-  - 이메일 : `handancity@handancity.co.kr`
-                """
-            )
-
-            st.divider()
-            st.markdown("#### 연간 멤버십 신청 접수")
-
-            reg_type = st.radio(
-                "등록 구분",
-                ["개인 등록", "회사 등록"],
-                horizontal=True,
-                key="mem_reg_type_radio",
-            )
-
-            mem_users = []
-            mem_company = ""
-            mem_depositor = ""
-            plan_label = "개인 사용자 (100,000원/년)"
-            user_count_val = 1
-
-            if reg_type == "개인 등록":
-                st.caption("개인 사용자 등록은 1인 기준 `100,000원 / 년` (VAT 별도)입니다.")
-                p_name = st.text_input(
-                    "담당자(사용자) 이름 *",
-                    placeholder="예: 김두민",
-                    key="mem_solo_name",
-                ).strip()
-                p_phone = st.text_input(
-                    "전화번호 *",
-                    placeholder="예: 010-1234-5678",
-                    key="mem_solo_phone",
-                ).strip()
-                p_email = st.text_input(
-                    "사용자 이메일 주소 *",
-                    placeholder="example@email.com",
-                    key="mem_solo_email",
-                ).strip().lower()
-                p_depositor = st.text_input(
-                    "입금자명",
-                    placeholder="예: 김두민",
-                    key="mem_solo_depositor",
-                ).strip()
-
-                mem_company = "개인"
-                mem_depositor = p_depositor or p_name
-                plan_label = "개인 사용자 (100,000원/년)"
-                user_count_val = 1
-                mem_users = [{
-                    "user_name": p_name,
-                    "phone": p_phone,
-                    "email": p_email,
-                }]
-
-            else:
-                mem_company = st.text_input(
-                    "회사명 *",
-                    placeholder="예: 한단제어기술",
-                    key="mem_biz_company",
-                ).strip()
-                mem_depositor = st.text_input(
-                    "입금자명",
-                    placeholder="예: 한단제어기술",
-                    key="mem_biz_depositor",
-                ).strip()
-
-                biz_tier = st.selectbox(
-                    "회사 규모 구분",
-                    [
-                        "10인 미만 (사용자 수 × 80,000원/년)",
-                        "10인 이상 (별도 계약)",
-                    ],
-                    key="mem_biz_tier_select",
-                )
-
-                if "10인 미만" in biz_tier:
-                    user_count_val = int(
-                        st.number_input(
-                            "등록할 사용자 수 (1~9인)",
-                            min_value=1,
-                            max_value=9,
-                            value=1,
-                            step=1,
-                            key="mem_biz_count_under10",
-                        )
-                    )
-                    plan_label = f"회사 10인 미만 ({user_count_val}인 × 80,000원/년)"
-                    st.caption(f"예상 연간 금액: **{(user_count_val * 80000):,}원 / 년** (VAT 별도)")
-                else:
-                    user_count_val = int(
-                        st.number_input(
-                            "등록할 사용자 수 (10인 이상)",
-                            min_value=10,
-                            max_value=100,
-                            value=10,
-                            step=1,
-                            key="mem_biz_count_over10",
-                        )
-                    )
-                    plan_label = f"회사 10인 이상 별도 계약 ({user_count_val}인)"
-                    st.caption("10인 이상 기업은 별도 계약으로 진행됩니다.")
 render_login_gate = render_auth_gate
