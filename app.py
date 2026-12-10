@@ -254,10 +254,6 @@ if st.session_state.get("access_denied"):
 # Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
 api_key = st.secrets.get("GEMINI_API_KEY", "")
 with st.sidebar:
-
-# Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
-api_key = st.secrets.get("GEMINI_API_KEY", "")
-with st.sidebar:
     st.markdown(
         """
         <script>
