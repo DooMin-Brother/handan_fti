@@ -13,6 +13,46 @@ import streamlit.components.v1 as components
 from streamlit.components.v1 import html as st_html
 from auth_otp import render_login_gate
 from tts_engine import speak_answer_fast
+from access_control import evaluate_and_sync_access
+
+FTI_SHEET_ID = "16TY9O7ECZ8rMSep3Lz-Fcv0DFM7pXHgSk7XrMP3HrT4"
+
+def sync_access_with_sheets() -> None:
+    email = (st.session_state.get("user_email") or st.session_state.get("pending_email") or "").strip().lower()
+    if not email:
+        return
+    try:
+        import gspread
+        from google.oauth2 import service_account as gsa
+        sa_raw = st.secrets.get("GCP_SERVICE_ACCOUNT_JSON")
+        if not sa_raw:
+            return
+        sa_info = json.loads(sa_raw) if isinstance(sa_raw, str) else dict(sa_raw)
+        creds = gsa.Credentials.from_service_account_info(
+            sa_info,
+            scopes=["https://www.googleapis.com/auth/spreadsheets"],
+        )
+        gc = gspread.authorize(creds)
+        sh = gc.open_by_key(FTI_SHEET_ID)
+        res = evaluate_and_sync_access(
+            domains_ws=sh.worksheet("Domains"),
+            users_ws=sh.worksheet("Users"),
+            user_email=email,
+            user_name=(st.session_state.get("reg_user_name") or "").strip(),
+            company_name=(st.session_state.get("user_company") or st.session_state.get("reg_company_name") or "").strip(),
+            phone=(st.session_state.get("reg_phone") or "").strip(),
+        )
+        st.session_state["access_info"] = res
+        st.session_state["access_denied"] = not bool(res.get("allowed", True))
+        st.session_state["access_denied_msg"] = res.get("status_badge", "접근이 제한되었습니다.")
+        if res.get("company_name"):
+            st.session_state["user_company"] = res["company_name"]
+        if res.get("expire_date"):
+            st.session_state["expire_date"] = res["expire_date"]
+        if res.get("status_badge"):
+            st.session_state["user_status"] = res["status_badge"]
+    except Exception as e:
+        st.session_state["access_sync_error"] = str(e)
 
 def safe_html(html_str: str, height: int = 120, scrolling: bool = False):
     if not html_str:
@@ -204,6 +244,11 @@ st.title("한단제어기술 인공지능 기술지원")
 st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
 
 if not render_login_gate():
+    st.stop()
+
+sync_access_with_sheets()
+if st.session_state.get("access_denied"):
+    st.error(st.session_state.get("access_denied_msg", "접근 권한이 제한되었습니다."))
     st.stop()
 
 # Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)

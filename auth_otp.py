@@ -184,8 +184,11 @@ def render_auth_gate() -> bool:
 
                 if not res.get("need_otp", True):
                     st.session_state["authenticated"] = True
+                    st.session_state["reg_company_name"] = company_input
+                    st.session_state["reg_user_name"] = username_input
+                    st.session_state["reg_phone"] = phone_input
                     st.session_state["user_email"] = res.get("email", reg_email)
-                    st.session_state["user_company"] = res.get("company", "")
+                    st.session_state["user_company"] = res.get("company", company_input)
                     st.session_state["allowed_products"] = res.get("allowed_products", "HANDAN")
                     st.session_state["expire_date"] = res.get("expire_date", "")
                     st.session_state["user_status"] = res.get("status", "")
