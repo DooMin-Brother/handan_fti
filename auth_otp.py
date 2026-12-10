@@ -361,3 +361,4 @@ def render_auth_gate() -> bool:
                     )
                     plan_label = f"회사 10인 이상 별도 계약 ({user_count_val}인)"
                     st.caption("10인 이상 기업은 별도 계약으로 진행됩니다.")
+render_login_gate = render_auth_gate
