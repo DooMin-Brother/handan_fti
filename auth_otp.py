@@ -324,8 +324,18 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
 
         if reg_type == "개인 등록":
             st.caption("개인 사용자 등록은 1인 기준 `100,000원 / 년` (VAT 별도)입니다.")
+            m_email = st.text_input(
+                "이메일 주소 *",
+                placeholder="example@email.com",
+                key="member_p_email_input",
+            ).strip().lower()
+            m_company = st.text_input(
+                "회사명",
+                placeholder="예: (주)한단제어기술 (소속이 있는 경우 입력)",
+                key="member_p_company_input",
+            ).strip()
             m_name = st.text_input(
-                "담당자(사용자) 이름 *",
+                "사용자 이름 *",
                 placeholder="예: 김두민",
                 key="member_p_name_input",
             ).strip()
@@ -334,27 +344,22 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
                 placeholder="예: 010-1234-5678",
                 key="member_p_phone_input",
             ).strip()
-            m_email = st.text_input(
-                "사용자 이메일 주소 *",
-                placeholder="example@email.com",
-                key="member_p_email_input",
-            ).strip().lower()
             m_depositor = st.text_input(
-                "입금자명",
+                "입금자 이름",
                 placeholder="예: 김두민",
                 key="member_p_depositor_input",
             ).strip()
 
             if st.button("연간 멤버십 신청 제출", key="btn_member_p_submit", type="primary", use_container_width=True):
-                if not m_name or not m_phone or not m_email:
-                    st.error("담당자(사용자) 이름, 전화번호, 사용자 이메일 주소를 모두 입력해 주세요.")
+                if not m_email or not m_name or not m_phone:
+                    st.error("이메일 주소, 사용자 이름, 전화번호를 모두 입력해 주세요.")
                 elif "@" not in m_email:
                     st.error("올바른 이메일 주소를 입력해 주세요.")
                 else:
                     final_depositor = m_depositor or m_name
                     ok_p, msg_p = register_pending_membership(
                         reg_type="개인 등록",
-                        company_name="",
+                        company_name=m_company,
                         email_domain="",
                         users_count=1,
                         user_name=m_name,
@@ -375,7 +380,7 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
                 key="member_c_company_input",
             ).strip()
             m_domain_raw = st.text_input(
-                "기업 도메인 *",
+                "회사 도메인 *",
                 placeholder="예: company.co.kr",
                 key="member_c_domain_input",
             ).strip().lower()
@@ -417,9 +422,9 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
             if st.button("연간 멤버십 신청 제출", key="btn_member_c_submit", type="primary", use_container_width=True):
                 dom_clean = clean_domain_input(m_domain_raw)
                 if not m_company or not dom_clean or not m_name or not m_phone or not m_email:
-                    st.error("회사명, 기업 도메인, 담당자(사용자) 이름, 전화번호, 이메일 주소를 모두 입력해 주세요.")
+                    st.error("회사명, 회사 도메인, 담당자(사용자) 이름, 전화번호, 이메일 주소를 모두 입력해 주세요.")
                 elif "." not in dom_clean:
-                    st.error("올바른 기업 도메인(예: company.co.kr)을 입력해 주세요.")
+                    st.error("올바른 회사 도메인(예: company.co.kr)을 입력해 주세요.")
                 elif "@" not in m_email:
                     st.error("올바른 이메일 주소를 입력해 주세요.")
                 else:
