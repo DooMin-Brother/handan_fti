@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional, Tuple
 import streamlit as st
 
 from access_control import (
+    clean_domain_input,
     evaluate_and_sync_access,
     get_domain_rule,
     get_user_record,
@@ -195,7 +196,7 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
     st.subheader("한단제어기술 FA AI 기술지원 (FTI) 접속")
     st.caption(
         "• 무료 사용자: 5일 단위 최대 30회 이용 (신규·갱신 시 이메일 인증) · "
-        "연간 멤버십: 개인 등록은 최초 1회 인증으로 1년 이용 / 회사 등록은 30일마다 이메일 인증"
+        "연간 멤버십: 개인 등록은 최초 1회 인증으로 1년 이용 / 기업 등록은 30일마다 이메일 인증"
     )
 
     tab_login, tab_free, tab_member = st.tabs([
@@ -209,20 +210,10 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
     # ---------------------------------------------------------
     with tab_login:
         login_email = st.text_input("이메일 주소 *", key="login_email_input").strip().lower()
-        send_login_otp = st.button("인증번호 발송", key="btn_login_send_otp", use_container_width=True)
-        login_otp_code = st.text_input("인증번호 6자리 *", max_chars=6, key="login_otp_input").strip()
 
-        if send_login_otp:
-            ok, msg = _issue_otp(login_email, scope="login", purpose="등록 사용자 접속")
-            if ok:
-                st.success(msg)
-            else:
-                st.error(msg)
-
-        if st.button("인증 확인 및 접속", key="btn_login_submit", type="primary", use_container_width=True):
-            ok_otp, msg_otp = _verify_otp(login_email, scope="login", input_code=login_otp_code)
-            if not ok_otp:
-                st.error(msg_otp)
+        if st.button("접속하기", key="btn_login_submit", type="primary", use_container_width=True):
+            if not login_email or "@" not in login_email:
+                st.error("올바른 이메일 주소를 입력해 주세요.")
             else:
                 user_row = get_user_record(login_email)
                 domain_rule = get_domain_rule(login_email)
@@ -238,7 +229,7 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
                     )
                     if res.get("allowed"):
                         _complete_login_session(login_email, res)
-                        st.success("인증 완료! 기술지원 화면으로 이동합니다.")
+                        st.success("접속 완료! 기술지원 화면으로 이동합니다.")
                         st.rerun()
                     else:
                         st.error(res.get("message", "접속 권한 확인에 실패했습니다."))
@@ -302,50 +293,151 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
     # 3. 연간 멤버십 등록 (pending_members 가등록)
     # ---------------------------------------------------------
     with tab_member:
+        st.markdown("### 연간 멤버십 안내")
         st.info(
-            "연간 멤버십 신청 정보를 접수하면 'pending_members' 시트에 가등록됩니다. "
-            "입금 확인 후 승인 처리되면 연간 멤버십 권한이 반영됩니다."
+            "연간 멤버십은 **입금 확인 즉시** 이용 권한이 활성화되며, "
+            "**세금계산서는 매월 말일에 일괄 발행**됩니다."
+        )
+        st.markdown(
+            "- **개인 사용자:** `100,000원 / 년` (VAT 별도)\n"
+            "- **기업 (법인 · 개인사업자):**\n"
+            "  - **10인 미만:** `사용자 수 × 80,000원 / 년` (VAT 별도)\n"
+            "  - **10인 이상:** 별도 계약\n"
+            "- **입금 계좌:** `기업은행 356-010425-01-010 (예금주: 한단제어기술)`\n"
+            "- **등록 절차:**\n"
+            "  1. 위 계좌로 멤버십 비용을 먼저 입금해 주세요. (**입금자명은 반드시 '회사명' 또는 '신청자 성함'으로 기재**)\n"
+            "  2. 아래 신청 정보를 제출하신 뒤 **사업자등록증 사본**을 보내주시면 확인 즉시 활성화해 드립니다.\n"
+            "- **접수 및 문의**\n"
+            "  - 전화 : `031-478-4970`\n"
+            "  - 이메일 : `handancity@handancity.co.kr`"
         )
 
+        st.divider()
+        st.markdown("### 연간 멤버십 신청 접수")
+
         reg_type = st.radio(
-            "등록 구분 *",
-            options=["개인 등록", "회사 등록"],
+            "등록 구분",
+            options=["개인 등록", "기업 등록"],
             horizontal=True,
             key="member_reg_type_input",
         )
-        m_company = st.text_input("회사명 *", key="member_company_input").strip()
-        m_users_count = st.number_input(
-            "예상 이용 인원(명)",
-            min_value=1,
-            max_value=500,
-            value=1 if reg_type == "개인 등록" else 5,
-            step=1,
-            key="member_users_count_input",
-        )
-        m_name = st.text_input("사용자 이름 *", key="member_name_input").strip()
-        m_phone = st.text_input("전화번호 *", key="member_phone_input").strip()
-        m_email = st.text_input("이메일 주소 *", key="member_email_input").strip().lower()
-        m_depositor = st.text_input("입금자명 *", key="member_depositor_input").strip()
 
-        if st.button("연간 멤버십 신청 제출", key="btn_member_submit", type="primary", use_container_width=True):
-            if not m_company or not m_name or not m_phone or not m_email or not m_depositor:
-                st.error("회사명, 사용자 이름, 전화번호, 이메일 주소, 입금자명을 모두 입력해 주세요.")
-            elif "@" not in m_email:
-                st.error("올바른 이메일 주소를 입력해 주세요.")
-            else:
-                ok_p, msg_p = register_pending_membership(
-                    reg_type=reg_type,
-                    company_name=m_company,
-                    users_count=int(m_users_count),
-                    user_name=m_name,
-                    phone=m_phone,
-                    user_email=m_email,
-                    depositor=m_depositor,
-                )
-                if ok_p:
-                    st.success(msg_p)
+        if reg_type == "개인 등록":
+            st.caption("개인 사용자 등록은 1인 기준 `100,000원 / 년` (VAT 별도)입니다.")
+            m_name = st.text_input(
+                "담당자(사용자) 이름 *",
+                placeholder="예: 김두민",
+                key="member_p_name_input",
+            ).strip()
+            m_phone = st.text_input(
+                "전화번호 *",
+                placeholder="예: 010-1234-5678",
+                key="member_p_phone_input",
+            ).strip()
+            m_email = st.text_input(
+                "사용자 이메일 주소 *",
+                placeholder="example@email.com",
+                key="member_p_email_input",
+            ).strip().lower()
+            m_depositor = st.text_input(
+                "입금자명",
+                placeholder="예: 김두민",
+                key="member_p_depositor_input",
+            ).strip()
+
+            if st.button("연간 멤버십 신청 제출", key="btn_member_p_submit", type="primary", use_container_width=True):
+                if not m_name or not m_phone or not m_email:
+                    st.error("담당자(사용자) 이름, 전화번호, 사용자 이메일 주소를 모두 입력해 주세요.")
+                elif "@" not in m_email:
+                    st.error("올바른 이메일 주소를 입력해 주세요.")
                 else:
-                    st.error(msg_p)
+                    final_depositor = m_depositor or m_name
+                    ok_p, msg_p = register_pending_membership(
+                        reg_type="개인 등록",
+                        company_name="",
+                        email_domain="",
+                        users_count=1,
+                        user_name=m_name,
+                        phone=m_phone,
+                        user_email=m_email,
+                        depositor=final_depositor,
+                    )
+                    if ok_p:
+                        st.success(msg_p)
+                    else:
+                        st.error(msg_p)
+
+        else:
+            st.caption("기업 등록은 10인 미만 기준 `사용자 수 × 80,000원 / 년` (VAT 별도)입니다. (10인 이상 별도 계약)")
+            m_company = st.text_input(
+                "회사명 *",
+                placeholder="예: (주)한단제어기술",
+                key="member_c_company_input",
+            ).strip()
+            m_domain_raw = st.text_input(
+                "기업 도메인 *",
+                placeholder="예: company.co.kr",
+                key="member_c_domain_input",
+            ).strip().lower()
+            m_users_count = st.number_input(
+                "이용 인원(명) *",
+                min_value=1,
+                max_value=500,
+                value=5,
+                step=1,
+                key="member_c_users_count_input",
+            )
+            if int(m_users_count) < 10:
+                est_amt = int(m_users_count) * 80000
+                st.caption(f"예상 연간 금액(10인 미만 기준): **{est_amt:,}원** / 년 (VAT 별도)")
+            else:
+                st.caption("10인 이상 기업은 별도 계약 기준으로 안내됩니다.")
+
+            m_name = st.text_input(
+                "담당자(사용자) 이름 *",
+                placeholder="예: 김두민",
+                key="member_c_name_input",
+            ).strip()
+            m_phone = st.text_input(
+                "전화번호 *",
+                placeholder="예: 010-1234-5678",
+                key="member_c_phone_input",
+            ).strip()
+            m_email = st.text_input(
+                "이메일 주소 *",
+                placeholder="example@company.co.kr",
+                key="member_c_email_input",
+            ).strip().lower()
+            m_depositor = st.text_input(
+                "입금자명",
+                placeholder="예: (주)한단제어기술",
+                key="member_c_depositor_input",
+            ).strip()
+
+            if st.button("연간 멤버십 신청 제출", key="btn_member_c_submit", type="primary", use_container_width=True):
+                dom_clean = clean_domain_input(m_domain_raw)
+                if not m_company or not dom_clean or not m_name or not m_phone or not m_email:
+                    st.error("회사명, 기업 도메인, 담당자(사용자) 이름, 전화번호, 이메일 주소를 모두 입력해 주세요.")
+                elif "." not in dom_clean:
+                    st.error("올바른 기업 도메인(예: company.co.kr)을 입력해 주세요.")
+                elif "@" not in m_email:
+                    st.error("올바른 이메일 주소를 입력해 주세요.")
+                else:
+                    final_depositor = m_depositor or m_company
+                    ok_p, msg_p = register_pending_membership(
+                        reg_type="기업 등록",
+                        company_name=m_company,
+                        email_domain=dom_clean,
+                        users_count=int(m_users_count),
+                        user_name=m_name,
+                        phone=m_phone,
+                        user_email=m_email,
+                        depositor=final_depositor,
+                    )
+                    if ok_p:
+                        st.success(msg_p)
+                    else:
+                        st.error(msg_p)
 
     return None
 

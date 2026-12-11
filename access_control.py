@@ -58,6 +58,14 @@ def normalize_email(email: str) -> str:
     return (email or "").strip().lower()
 
 
+def clean_domain_input(raw_domain: str) -> str:
+    s = (raw_domain or "").strip().lower()
+    if "@" in s:
+        s = s.split("@", 1)[1].strip()
+    s = s.replace("https://", "").replace("http://", "").split("/", 1)[0].strip()
+    return s
+
+
 def extract_domain(email: str) -> str:
     clean = normalize_email(email)
     if "@" not in clean:
@@ -290,19 +298,13 @@ def _upsert_domain_row(
     plan_active: str = "TRUE",
     expire_date: str = "",
 ) -> None:
-    clean_domain = (email_domain or "").strip().lower()
+    clean_domain = clean_domain_input(email_domain)
     if not clean_domain:
         return
     try:
         ws = _get_ws(SHEET_DOMAINS)
         records = ws.get_all_records()
-        values = [
-            clean_domain,
-            company_name,
-            plan_type,
-            plan_active,
-            expire_date,
-        ]
+        values = [clean_domain, company_name, plan_type, plan_active, expire_date]
         for idx, r in enumerate(records, start=2):
             r_dom = str(r.get("email_domain", "")).strip().lower()
             if r_dom == clean_domain:
@@ -328,19 +330,19 @@ def sync_approved_pending_members() -> int:
         if "deposit_status" in headers:
             status_col = headers.index("deposit_status") + 1
         else:
-            status_col = 10
+            status_col = 11
 
         if "synced_at" in headers:
             synced_col = headers.index("synced_at") + 1
         else:
-            synced_col = 11
+            synced_col = 12
 
         now_str = _now_str()
 
         for idx, row in enumerate(rows, start=2):
             status_val = str(row.get("deposit_status", "")).strip()
             synced_val = str(row.get("synced_at", "")).strip()
-            if status_val not in ("확인", "완료") or synced_val:
+            if status_val != "확인" or synced_val:
                 continue
 
             email = normalize_email(row.get("user_email", ""))
@@ -349,6 +351,8 @@ def sync_approved_pending_members() -> int:
 
             reg_type = str(row.get("reg_type", "")).strip()
             company_name = str(row.get("company_name", "")).strip()
+            raw_dom = str(row.get("email_domain", "")).strip()
+            domain = clean_domain_input(raw_dom) or extract_domain(email)
             user_name = str(row.get("user_name", "")).strip()
             phone = str(row.get("phone", "")).strip()
             expire_date = str(row.get("paid_expire_date", "")).strip()
@@ -356,9 +360,8 @@ def sync_approved_pending_members() -> int:
                 exp_dt = _now_kst() + timedelta(days=PERSONAL_ANNUAL_DAYS)
                 expire_date = exp_dt.strftime("%Y-%m-%d")
 
-            is_company = "회사" in reg_type
+            is_company = "기업" in reg_type or "회사" in reg_type
             plan_type = "연간기업" if is_company else "연간개인"
-            domain = extract_domain(email)
 
             _upsert_user_row(
                 ws=users_ws,
@@ -395,6 +398,7 @@ def sync_approved_pending_members() -> int:
 def register_pending_membership(
     reg_type: str,
     company_name: str,
+    email_domain: str,
     users_count: int,
     user_name: str,
     phone: str,
@@ -410,11 +414,13 @@ def register_pending_membership(
         now_str = _now_str()
         exp_dt = _now_kst() + timedelta(days=PERSONAL_ANNUAL_DAYS)
         expire_date = exp_dt.strftime("%Y-%m-%d")
+        dom_clean = clean_domain_input(email_domain)
 
         row = [
             now_str,
             reg_type,
             company_name.strip(),
+            dom_clean,
             int(users_count),
             user_name.strip(),
             phone.strip(),
@@ -426,10 +432,11 @@ def register_pending_membership(
         ]
         ws.append_row(row, value_input_option="USER_ENTERED")
 
-        plan_label = "연간기업" if "회사" in reg_type else "연간개인"
+        is_company = "기업" in reg_type or "회사" in reg_type
+        plan_label = "연간기업" if is_company else "연간개인"
         note_txt = (
             f"{reg_type} / {company_name.strip()} / "
-            f"입금자:{depositor.strip()}"
+            f"도메인:{dom_clean} / 입금자:{depositor.strip()}"
         )
         append_otp_log(
             user_email=clean_email,
@@ -514,7 +521,7 @@ def evaluate_and_sync_access(
             "message": "관리자 무료 권한으로 접속되었습니다.",
         }
 
-    # 2) 회사 도메인(연간기업) 활성 규칙
+    # 2) 기업 도메인(연간기업) 활성 규칙
     if domain_rule:
         d_comp = company_name or str(
             domain_rule.get("company_name", "")
@@ -535,7 +542,7 @@ def evaluate_and_sync_access(
                 "allowed": False,
                 "require_otp": True,
                 "plan_type": "연간기업",
-                "message": "회사 등록 계정은 30일마다 이메일 OTP 재인증이 필요합니다.",
+                "message": "기업 등록 계정은 30일마다 이메일 OTP 재인증이 필요합니다.",
             }
 
         new_ver = now_str if otp_verified else last_ver_str
@@ -561,7 +568,7 @@ def evaluate_and_sync_access(
             "연간기업",
             action,
             "ALLOWED",
-            f"회사도메인:{domain}",
+            f"기업도메인:{domain}",
         )
         return {
             "allowed": True,
@@ -619,7 +626,6 @@ def evaluate_and_sync_access(
                 "message": f"{plan_type} 권한으로 접속되었습니다.",
             }
 
-        # 무료 등급: 5일 단위 최대 30회
         pstart_str = str(existing.get("current_pass_start", "")).strip()
         pass_start_dt = _parse_date(pstart_str)
         try:
