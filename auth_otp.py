@@ -252,7 +252,7 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
     )
 
     # ---------------------------------------------------------
-    # 1. 등록 사용자 접속
+    # 1. 등록 사용자 접속 (기업 등록 30일 주기 OTP 재인증 지원)
     # ---------------------------------------------------------
     with tab_login:
         login_email = (
@@ -260,6 +260,41 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
             .strip()
             .lower()
         )
+        need_corp_otp = bool(
+            st.session_state.get("fti_login_require_otp", False)
+            and st.session_state.get("fti_login_otp_email", "")
+            == login_email
+        )
+
+        if need_corp_otp:
+            st.warning(
+                "기업 등록 계정은 최초 접속 또는 30일마다 "
+                "이메일 인증번호 확인이 필요합니다."
+            )
+            send_corp_otp = st.button(
+                "인증번호 발송",
+                key="btn_login_send_otp",
+                use_container_width=True,
+            )
+            corp_otp_code = st.text_input(
+                "이메일로 받은 인증번호 6자리 *",
+                max_chars=6,
+                key="login_otp_input",
+            ).strip()
+
+            if send_corp_otp:
+                if not login_email or "@" not in login_email:
+                    st.error("올바른 이메일 주소를 먼저 입력해 주세요.")
+                else:
+                    ok, msg = _issue_otp(
+                        login_email,
+                        scope="corp_reauth",
+                        purpose="기업 멤버십 30일 주기 인증",
+                    )
+                    if ok:
+                        st.success(msg)
+                    else:
+                        st.error(msg)
 
         btn_login = st.button(
             "접속하기",
@@ -281,14 +316,38 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
                     )
                     st.error(err_msg)
                 else:
+                    otp_ok_flag = False
+                    if need_corp_otp:
+                        ok_v, msg_v = _verify_otp(
+                            login_email,
+                            scope="corp_reauth",
+                            input_code=corp_otp_code,
+                        )
+                        if not ok_v:
+                            st.error(msg_v)
+                            st.stop()
+                        otp_ok_flag = True
+
                     res = evaluate_and_sync_access(
                         email=login_email,
-                        otp_verified=True,
+                        otp_verified=otp_ok_flag,
                         action="LOGIN",
                     )
                     if res.get("allowed"):
+                        st.session_state.pop("fti_login_require_otp", None)
+                        st.session_state.pop("fti_login_otp_email", None)
                         _complete_login_session(login_email, res)
                         st.success("접속 완료! 기술지원 화면으로 이동합니다.")
+                        st.rerun()
+                    elif res.get("require_otp"):
+                        st.session_state["fti_login_require_otp"] = True
+                        st.session_state["fti_login_otp_email"] = login_email
+                        st.warning(
+                            res.get(
+                                "message",
+                                "이메일 인증번호를 발송해 확인해 주세요.",
+                            )
+                        )
                         st.rerun()
                     else:
                         fail_msg = res.get(

@@ -1,7 +1,7 @@
 import json
 import os
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import streamlit as st
 
@@ -40,6 +40,10 @@ def _now_kst() -> datetime:
 
 def _now_str() -> str:
     return _now_kst().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _today_str() -> str:
+    return _now_kst().strftime("%Y-%m-%d")
 
 
 def _get_secret(key: str, default: str = "") -> str:
@@ -304,7 +308,13 @@ def _upsert_domain_row(
     try:
         ws = _get_ws(SHEET_DOMAINS)
         records = ws.get_all_records()
-        values = [clean_domain, company_name, plan_type, plan_active, expire_date]
+        values = [
+            clean_domain,
+            company_name,
+            plan_type,
+            plan_active,
+            expire_date,
+        ]
         for idx, r in enumerate(records, start=2):
             r_dom = str(r.get("email_domain", "")).strip().lower()
             if r_dom == clean_domain:
@@ -319,6 +329,65 @@ def _upsert_domain_row(
         pass
 
 
+def _upsert_contract_row(
+    company_name: str,
+    email_domain: str,
+    contract_users: int,
+    contract_start: str,
+    expire_date: str,
+    contact_name: str,
+    contact_phone: str,
+    depositor: str,
+) -> None:
+    clean_domain = clean_domain_input(email_domain)
+    if not clean_domain and not company_name:
+        return
+    try:
+        ws = _get_ws(SHEET_CONTRACTS)
+        records = ws.get_all_records()
+        cnt_int = max(1, int(contract_users or 1))
+        unit_price = 80000 if cnt_int < 10 else 0
+        memo_txt = (
+            "별도 계약"
+            if cnt_int >= 10
+            else f"연간 {cnt_int * unit_price:,}원(VAT별도) / 입금자:{depositor}"
+        )
+        values = [
+            company_name,
+            clean_domain,
+            "연간기업",
+            cnt_int,
+            unit_price,
+            contract_start,
+            expire_date,
+            contact_name,
+            contact_phone,
+            "미발행",
+            memo_txt,
+        ]
+
+        for idx, r in enumerate(records, start=2):
+            r_dom = str(r.get("email_domain", "")).strip().lower()
+            r_comp = str(r.get("company_name", "")).strip()
+            same_key = (clean_domain and r_dom == clean_domain) or (
+                not clean_domain and company_name and r_comp == company_name
+            )
+            if same_key:
+                ex_tax = str(r.get("tax_invoice_status", "")).strip()
+                if ex_tax:
+                    values[9] = ex_tax
+                ws.update(
+                    f"A{idx}:K{idx}",
+                    [values],
+                    value_input_option="USER_ENTERED",
+                )
+                return
+
+        ws.append_row(values, value_input_option="USER_ENTERED")
+    except Exception:
+        pass
+
+
 def sync_approved_pending_members() -> int:
     moved_count = 0
     try:
@@ -327,17 +396,30 @@ def sync_approved_pending_members() -> int:
         headers = pending_ws.row_values(1)
         rows = pending_ws.get_all_records()
 
-        if "deposit_status" in headers:
-            status_col = headers.index("deposit_status") + 1
-        else:
-            status_col = 11
+        status_col = (
+            headers.index("deposit_status") + 1
+            if "deposit_status" in headers
+            else 11
+        )
+        expire_col = (
+            headers.index("paid_expire_date") + 1
+            if "paid_expire_date" in headers
+            else 10
+        )
+        synced_col = (
+            headers.index("synced_at") + 1
+            if "synced_at" in headers
+            else 12
+        )
 
-        if "synced_at" in headers:
-            synced_col = headers.index("synced_at") + 1
-        else:
-            synced_col = 12
+        now_dt = _now_kst()
+        now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+        approve_date_str = now_dt.strftime("%Y-%m-%d")
+        calc_expire_str = (
+            now_dt + timedelta(days=PERSONAL_ANNUAL_DAYS)
+        ).strftime("%Y-%m-%d")
 
-        now_str = _now_str()
+        company_batches: Dict[str, List[Dict[str, Any]]] = {}
 
         for idx, row in enumerate(rows, start=2):
             status_val = str(row.get("deposit_status", "")).strip()
@@ -355,10 +437,11 @@ def sync_approved_pending_members() -> int:
             domain = clean_domain_input(raw_dom) or extract_domain(email)
             user_name = str(row.get("user_name", "")).strip()
             phone = str(row.get("phone", "")).strip()
-            expire_date = str(row.get("paid_expire_date", "")).strip()
-            if not expire_date:
-                exp_dt = _now_kst() + timedelta(days=PERSONAL_ANNUAL_DAYS)
-                expire_date = exp_dt.strftime("%Y-%m-%d")
+            depositor = str(row.get("depositor", "")).strip()
+            try:
+                u_cnt = int(row.get("users_count", 1) or 1)
+            except (ValueError, TypeError):
+                u_cnt = 1
 
             is_company = "기업" in reg_type or "회사" in reg_type
             plan_type = "연간기업" if is_company else "연간개인"
@@ -371,7 +454,7 @@ def sync_approved_pending_members() -> int:
                 user_name=user_name,
                 phone=phone,
                 email_domain=domain,
-                paid_expire_date=expire_date,
+                paid_expire_date=calc_expire_str,
                 pass_count=0,
                 current_pass_start="",
                 last_otp_verified=now_str,
@@ -384,12 +467,41 @@ def sync_approved_pending_members() -> int:
                     company_name=company_name,
                     plan_type="연간기업",
                     plan_active="TRUE",
-                    expire_date=expire_date,
+                    expire_date=calc_expire_str,
+                )
+                batch_key = domain
+                company_batches.setdefault(batch_key, []).append(
+                    {
+                        "company_name": company_name,
+                        "email_domain": domain,
+                        "users_count": u_cnt,
+                        "user_name": user_name,
+                        "phone": phone,
+                        "depositor": depositor or company_name,
+                    }
                 )
 
+            pending_ws.update_cell(idx, expire_col, calc_expire_str)
             pending_ws.update_cell(idx, synced_col, now_str)
             pending_ws.update_cell(idx, status_col, "확인")
             moved_count += 1
+
+        for dom_key, items in company_batches.items():
+            first_item = items[0]
+            max_cnt = max(
+                [int(it.get("users_count", 1) or 1) for it in items]
+                + [len(items)]
+            )
+            _upsert_contract_row(
+                company_name=first_item["company_name"],
+                email_domain=dom_key,
+                contract_users=max_cnt,
+                contract_start=approve_date_str,
+                expire_date=calc_expire_str,
+                contact_name=first_item["user_name"],
+                contact_phone=first_item["phone"],
+                depositor=first_item["depositor"],
+            )
     except Exception:
         pass
     return moved_count
@@ -412,8 +524,6 @@ def register_pending_membership(
     try:
         ws = _get_ws(SHEET_PENDING)
         now_str = _now_str()
-        exp_dt = _now_kst() + timedelta(days=PERSONAL_ANNUAL_DAYS)
-        expire_date = exp_dt.strftime("%Y-%m-%d")
         dom_clean = clean_domain_input(email_domain)
 
         row = [
@@ -426,7 +536,7 @@ def register_pending_membership(
             phone.strip(),
             clean_email,
             depositor.strip(),
-            expire_date,
+            "",
             "미확인",
             "",
         ]
@@ -447,7 +557,7 @@ def register_pending_membership(
         )
         msg = (
             "연간 멤버십 신청이 'pending_members' 시트에 가등록되었습니다. "
-            "(입금 확인 후 승인 처리됩니다.)"
+            "(입금 확인 및 승인 시점 기준으로 1년 권한이 부여됩니다.)"
         )
         return True, msg
     except Exception as exc:
@@ -521,7 +631,7 @@ def evaluate_and_sync_access(
             "message": "관리자 무료 권한으로 접속되었습니다.",
         }
 
-    # 2) 기업 도메인(연간기업) 활성 규칙
+    # 2) 기업 도메인(연간기업) 활성 규칙 (30일 주기 OTP 재인증)
     if domain_rule:
         d_comp = company_name or str(
             domain_rule.get("company_name", "")
@@ -542,7 +652,10 @@ def evaluate_and_sync_access(
                 "allowed": False,
                 "require_otp": True,
                 "plan_type": "연간기업",
-                "message": "기업 등록 계정은 30일마다 이메일 OTP 재인증이 필요합니다.",
+                "message": (
+                    "기업 등록 계정은 최초 접속 또는 30일마다 "
+                    "이메일 인증번호 확인이 필요합니다."
+                ),
             }
 
         new_ver = now_str if otp_verified else last_ver_str
