@@ -82,4 +82,211 @@ def _complete_login(
         user_email=email,
         user_name=user_name,
         company_name=company_name,
-        phone=
+        phone=phone,
+        otp_verified_now=otp_verified_now,
+    )
+    if not access.get("allowed", False):
+        st.error(access.get("status_badge", "이용 권한이 없습니다."))
+        return False
+
+    user_info = {
+        "email": email,
+        "company_name": company_name or access.get("company_name", ""),
+        "user_name": user_name,
+        "phone": phone,
+        **access,
+    }
+    st.session_state["authenticated_user"] = user_info
+    st.rerun()
+    return True
+
+
+def _render_registration_tab(
+    tab_prefix: str,
+    button_label: str,
+    info_text: str,
+    domains_ws: Any,
+    users_ws: Any,
+) -> None:
+    st.info(info_text)
+
+    email = st.text_input(
+        "이메일 주소 *",
+        placeholder="name@company.co.kr",
+        autocomplete="email",
+        key=f"{tab_prefix}_email",
+    ).strip().lower()
+    company_name = st.text_input(
+        "회사명 *",
+        placeholder="예: 한단제어기술",
+        autocomplete="new-password",
+        key=f"{tab_prefix}_company",
+    ).strip()
+    user_name = st.text_input(
+        "사용자 이름 *",
+        placeholder="예: 김두민",
+        autocomplete="new-password",
+        key=f"{tab_prefix}_name",
+    ).strip()
+    phone = st.text_input(
+        "전화번호",
+        placeholder="예: 010-1234-5678",
+        autocomplete="new-password",
+        key=f"{tab_prefix}_phone",
+    ).strip()
+
+    col1, col2 = st.columns([1, 1])
+    with col1:
+        if st.button("인증번호 발송", use_container_width=True, key=f"{tab_prefix}_send_btn"):
+            if not email or "@" not in email:
+                st.error("올바른 이메일 주소를 입력해 주세요.")
+            else:
+                ok, msg = _issue_otp(email)
+                if ok:
+                    st.success(msg)
+                else:
+                    st.error(msg)
+
+    otp_input = st.text_input(
+        "이메일로 받은 인증번호 6자리 *",
+        max_chars=6,
+        placeholder="6자리 숫자 입력",
+        autocomplete="one-time-code",
+        key=f"{tab_prefix}_otp",
+    )
+
+    with col2:
+        if st.button(button_label, type="primary", use_container_width=True, key=f"{tab_prefix}_verify_btn"):
+            if not email or "@" not in email:
+                st.error("올바른 이메일 주소를 입력해 주세요.")
+                return
+            if not company_name or not user_name:
+                st.error("회사명과 사용자 이름을 입력해 주세요.")
+                return
+            ok, msg = _verify_otp(email, otp_input)
+            if not ok:
+                st.error(msg)
+                return
+            _complete_login(
+                domains_ws=domains_ws,
+                users_ws=users_ws,
+                email=email,
+                company_name=company_name,
+                user_name=user_name,
+                phone=phone,
+                otp_verified_now=True,
+            )
+
+
+def render_auth_gate(domains_ws: Any = None, users_ws: Any = None) -> dict[str, Any] | None:
+    if st.session_state.get("authenticated_user"):
+        return st.session_state["authenticated_user"]
+
+    st.markdown("## 한단제어기술 FA AI 기술지원 (FTI) 접속")
+    st.caption(
+        "• 무료 사용자: 5일 단위 최대 30회 이용 (신규·갱신 시 이메일 인증)\n"
+        "• 연간 멤버십: 개인 등록은 최초 1회 인증으로 1년 이용 / 회사 등록은 30일마다 이메일 인증"
+    )
+
+    tab1, tab2, tab3 = st.tabs(["등록 사용자 접속", "무료 사용 등록", "연간 멤버십 등록"])
+
+    # 1. 등록 사용자 접속 탭
+    with tab1:
+        default_email = st.session_state.get("last_input_email", "")
+        email = st.text_input(
+            "등록된 이메일 주소 *",
+            value=default_email,
+            placeholder="name@company.co.kr",
+            autocomplete="email",
+            key="tab1_email",
+        ).strip().lower()
+
+        if st.button("접속하기", type="primary", use_container_width=True, key="tab1_login_btn"):
+            if not email or "@" not in email:
+                st.error("올바른 이메일 주소를 입력해 주세요.")
+            else:
+                st.session_state["last_input_email"] = email
+                status = check_user_and_otp_status(domains_ws, users_ws, email)
+                st.session_state["auth_check_status"] = status
+                st.session_state["auth_check_email"] = email
+
+                if not status["need_otp"]:
+                    prof = status["profile"]
+                    _complete_login(
+                        domains_ws=domains_ws,
+                        users_ws=users_ws,
+                        email=email,
+                        company_name=prof.get("company_name", ""),
+                        user_name=prof.get("user_name", ""),
+                        phone=prof.get("phone", ""),
+                        otp_verified_now=False,
+                    )
+
+        status = st.session_state.get("auth_check_status")
+        checked_email = st.session_state.get("auth_check_email", "")
+
+        if status and checked_email == email and status.get("need_otp"):
+            if not status.get("exists"):
+                st.warning("등록되지 않은 이메일입니다. 상단의 '무료 사용 등록' 또는 '연간 멤버십 등록' 탭에서 먼저 등록해 주세요.")
+            else:
+                st.divider()
+                st.info(status.get("reason", "이용 기간 갱신을 위해 이메일 인증이 필요합니다."))
+                prof = status.get("profile", {})
+
+                col1, col2 = st.columns([1, 1])
+                with col1:
+                    if st.button("인증번호 발송", use_container_width=True, key="tab1_send_otp"):
+                        ok, msg = _issue_otp(email)
+                        if ok:
+                            st.success(msg)
+                        else:
+                            st.error(msg)
+
+                otp_input = st.text_input(
+                    "이메일로 받은 인증번호 6자리 *",
+                    max_chars=6,
+                    placeholder="6자리 숫자 입력",
+                    autocomplete="one-time-code",
+                    key="tab1_otp_input",
+                )
+
+                with col2:
+                    if st.button("인증 확인 및 접속", type="primary", use_container_width=True, key="tab1_verify_otp"):
+                        ok, msg = _verify_otp(email, otp_input)
+                        if not ok:
+                            st.error(msg)
+                        else:
+                            _complete_login(
+                                domains_ws=domains_ws,
+                                users_ws=users_ws,
+                                email=email,
+                                company_name=prof.get("company_name", ""),
+                                user_name=prof.get("user_name", ""),
+                                phone=prof.get("phone", ""),
+                                otp_verified_now=True,
+                            )
+
+    # 2. 무료 사용 등록 탭
+    with tab2:
+        _render_registration_tab(
+            tab_prefix="free",
+            button_label="인증 확인 및 무료 등록",
+            info_text="신규 무료 사용자는 이메일 인증 후 5일간 최대 30회 이용하실 수 있습니다.",
+            domains_ws=domains_ws,
+            users_ws=users_ws,
+        )
+
+    # 3. 연간 멤버십 등록 탭
+    with tab3:
+        _render_registration_tab(
+            tab_prefix="member",
+            button_label="인증 확인 및 멤버십 접속",
+            info_text="연간 멤버십(개인·회사 도메인) 등록자는 이메일 인증 후 바로 이용하실 수 있습니다.",
+            domains_ws=domains_ws,
+            users_ws=users_ws,
+        )
+
+    return None
+
+
+render_login_gate = render_auth_gate
