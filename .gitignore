@@ -1,1 +1,4 @@
 __pycache__/
+*.py[cod]
+.streamlit/secrets.toml
+brave-idea-459104-k1-71c4929d8fb7.json
