@@ -37,9 +37,24 @@ def sync_access_with_sheets() -> None:
         )
         gc = gspread.authorize(creds)
         sh = gc.open_by_key(FTI_SHEET_ID)
+        try:
+            pending_ws = sh.worksheet("pending_members")
+        except Exception:
+            pending_ws = None
+
+        domains_ws = sh.worksheet("Domains")
+        users_ws = sh.worksheet("Users")
+
+        if pending_ws is not None:
+            sync_approved_pending_members(
+                domains_ws=domains_ws,
+                users_ws=users_ws,
+                pending_ws=pending_ws,
+            )
+
         res = evaluate_and_sync_access(
-            domains_ws=sh.worksheet("Domains"),
-            users_ws=sh.worksheet("Users"),
+            domains_ws=domains_ws,
+            users_ws=users_ws,
             user_email=email,
             user_name=(st.session_state.get("reg_user_name") or "").strip(),
             company_name=(st.session_state.get("user_company") or st.session_state.get("reg_company_name") or "").strip(),
