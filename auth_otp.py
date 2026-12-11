@@ -26,6 +26,7 @@ OTP_RESEND_COOLDOWN_SEC = 30
 def _now_kst() -> datetime:
     try:
         from zoneinfo import ZoneInfo
+
         return datetime.now(ZoneInfo("Asia/Seoul"))
     except Exception:
         return datetime.now()
@@ -208,11 +209,8 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
     # ---------------------------------------------------------
     with tab_login:
         login_email = st.text_input("이메일 주소 *", key="login_email_input").strip().lower()
-        col_send, col_otp = st.columns([1, 2])
-        with col_send:
-            send_login_otp = st.button("인증번호 발송", key="btn_login_send_otp", use_container_width=True)
-        with col_otp:
-            login_otp_code = st.text_input("인증번호 6자리 *", max_chars=6, key="login_otp_input").strip()
+        send_login_otp = st.button("인증번호 발송", key="btn_login_send_otp", use_container_width=True)
+        login_otp_code = st.text_input("인증번호 6자리 *", max_chars=6, key="login_otp_input").strip()
 
         if send_login_otp:
             ok, msg = _issue_otp(login_email, scope="login", purpose="등록 사용자 접속")
@@ -256,15 +254,12 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
         free_name = st.text_input("사용자 이름 *", key="free_name_input").strip()
         free_phone = st.text_input("전화번호", key="free_phone_input").strip()
 
-        col_f_send, col_f_otp = st.columns([1, 2])
-        with col_f_send:
-            send_free_otp = st.button("인증번호 발송", key="btn_free_send_otp", use_container_width=True)
-        with col_f_otp:
-            free_otp_code = st.text_input(
-                "이메일로 받은 인증번호 6자리 *",
-                max_chars=6,
-                key="free_otp_input",
-            ).strip()
+        send_free_otp = st.button("인증번호 발송", key="btn_free_send_otp", use_container_width=True)
+        free_otp_code = st.text_input(
+            "이메일로 받은 인증번호 6자리 *",
+            max_chars=6,
+            key="free_otp_input",
+        ).strip()
 
         if send_free_otp:
             if not free_email or "@" not in free_email:
