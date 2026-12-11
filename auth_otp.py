@@ -278,13 +278,82 @@ def render_auth_gate(domains_ws: Any = None, users_ws: Any = None) -> dict[str, 
 
     # 3. 연간 멤버십 등록 탭
     with tab3:
-        _render_registration_tab(
-            tab_prefix="member",
-            button_label="인증 확인 및 멤버십 접속",
-            info_text="연간 멤버십(개인·회사 도메인) 등록자는 이메일 인증 후 바로 이용하실 수 있습니다.",
-            domains_ws=domains_ws,
-            users_ws=users_ws,
+        st.markdown("### 연간 멤버십 안내")
+        st.info("연간 멤버십은 **입금 확인 즉시** 이용 권한이 활성화되며, **세금계산서는 매월 말일에 일괄 발행**됩니다.")
+        st.markdown(
+            """
+- **개인 사용자:** `100,000원 / 년` (VAT 별도)
+- **회사 (법인 · 개인사업자):**
+  - **10인 미만:** `사용자 수 × 80,000원 / 년` (VAT 별도)
+  - **10인 이상:** 별도 계약
+- **입금 계좌:** `기업은행 356-010425-01-010 (예금주: 한단제어기술)`
+- **등록 절차:**
+  1. 위 계좌로 멤버십 비용을 먼저 입금해 주세요. (**입금자명은 반드시 '회사명' 또는 '신청자 성함'**으로 기재)
+  2. 아래 신청 정보를 제출하신 뒤 **사업자등록증 사본**을 보내주시면 확인 즉시 활성화해 드립니다.
+- **접수 및 문의**
+  - 전화: `031-478-4970`
+  - 이메일: `handancity@handancity.co.kr`
+            """
         )
+
+        st.divider()
+        st.markdown("### 연간 멤버십 신청 접수")
+
+        reg_type = st.radio(
+            "등록 구분",
+            ["개인 등록", "회사 등록"],
+            horizontal=True,
+            key="member_reg_type",
+        )
+
+        if reg_type == "개인 등록":
+            st.caption("개인 사용자 등록은 1인 기준 `100,000원 / 년` (VAT 별도)입니다.")
+            m_company = ""
+            m_users = 1
+        else:
+            st.caption("회사 등록은 10인 미만 기준 `사용자 수 × 80,000원 / 년` (VAT 별도)입니다.")
+            m_company = st.text_input("회사명 *", placeholder="예: 한단제어기술", autocomplete="new-password", key="m_company").strip()
+            m_users = st.number_input("신청 사용자 수 (명) *", min_value=1, max_value=100, value=2, step=1, key="m_users")
+
+        m_name = st.text_input("담당자(사용자) 이름 *", placeholder="예: 김두민", autocomplete="new-password", key="m_name").strip()
+        m_phone = st.text_input("전화번호 *", placeholder="예: 010-1234-5678", autocomplete="new-password", key="m_phone").strip()
+        m_email = st.text_input("사용자 이메일 주소 *", placeholder="example@email.com", autocomplete="email", key="m_email").strip().lower()
+        m_depositor = st.text_input("입금자명", placeholder="입금하신 분 성함 또는 회사명", autocomplete="new-password", key="m_depositor").strip()
+
+        if st.button("연간 멤버십 신청 제출", type="primary", use_container_width=True, key="m_submit_btn"):
+            if not (m_name and m_phone and m_email and "@" in m_email):
+                st.error("필수 항목(이름, 전화번호, 이메일 주소)을 올바르게 입력해 주세요.")
+            elif reg_type == "회사 등록" and not m_company:
+                st.error("회사명을 입력해 주세요.")
+            else:
+                host = st.secrets.get("SMTP_HOST", "")
+                port = int(st.secrets.get("SMTP_PORT", 465))
+                user = st.secrets.get("SMTP_USER", "")
+                password = st.secrets.get("SMTP_PASS", "")
+                from_addr = st.secrets.get("SMTP_FROM", user)
+
+                body = (
+                    f"[연간 멤버십 신청 접수]\n\n"
+                    f"- 등록 구분: {reg_type}\n"
+                    f"- 회사명: {m_company or '-'}\n"
+                    f"- 신청 인원: {m_users}명\n"
+                    f"- 담당자(사용자) 이름: {m_name}\n"
+                    f"- 전화번호: {m_phone}\n"
+                    f"- 이메일: {m_email}\n"
+                    f"- 입금자명: {m_depositor or '-'}\n"
+                )
+                msg = MIMEText(body, _charset="utf-8")
+                msg["Subject"] = f"[FTI 멤버십 신청] {m_company or m_name} ({reg_type})"
+                msg["From"] = from_addr
+                msg["To"] = "handancity@handancity.co.kr"
+
+                try:
+                    with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+                        server.login(user, password)
+                        server.sendmail(from_addr, ["handancity@handancity.co.kr"], msg.as_string())
+                    st.success("신청이 정상 접수되었습니다. 입금 확인 후 즉시 이용 권한을 활성화해 드리겠습니다.")
+                except Exception as e:
+                    st.error(f"신청 접수 메일 발송 실패: {e}")
 
     return None
 
