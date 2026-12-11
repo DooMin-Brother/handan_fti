@@ -17,6 +17,9 @@ from access_control import evaluate_and_sync_access
 
 FTI_SHEET_ID = "16TY9O7ECZ8rMSep3Lz-Fcv0DFM7pXHgSk7XrMP3HrT4"
 
+MANUALS_DIR = os.path.join(os.path.dirname(__file__), "manuals")
+os.makedirs(MANUALS_DIR, exist_ok=True)
+
 def sync_access_with_sheets() -> None:
     email = (st.session_state.get("user_email") or st.session_state.get("pending_email") or "").strip().lower()
     if not email:
