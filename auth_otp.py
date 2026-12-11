@@ -356,93 +356,99 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
                         st.error(fail_msg)
 
     # ---------------------------------------------------------
-    # 2. 무료 사용 등록
+    # 2. 무료 사용 등록 (st.form 기반 자동완성 값 일괄 반영)
     # ---------------------------------------------------------
     with tab_free:
         st.info(
             "신규 무료 사용자는 이메일 인증 후 5일간 최대 30회 이용하실 수 있습니다."
         )
 
-        free_email = (
-            st.text_input("이메일 주소 *", key="free_email_input")
-            .strip()
-            .lower()
-        )
-        free_company = st.text_input(
-            "회사명 *", key="free_company_input"
-        ).strip()
-        free_name = st.text_input(
-            "사용자 이름 *", key="free_name_input"
-        ).strip()
-        free_phone = st.text_input(
-            "전화번호", key="free_phone_input"
-        ).strip()
+        with st.form("free_reg_form"):
+            free_email = (
+                st.text_input("이메일 주소 *", key="free_email_input")
+                .strip()
+                .lower()
+            )
+            free_company = st.text_input(
+                "회사명 *", key="free_company_input"
+            ).strip()
+            free_name = st.text_input(
+                "사용자 이름 *", key="free_name_input"
+            ).strip()
+            free_phone = st.text_input(
+                "전화번호", key="free_phone_input"
+            ).strip()
+            free_otp_code = st.text_input(
+                "이메일로 받은 인증번호 6자리 *",
+                max_chars=6,
+                key="free_otp_input",
+            ).strip()
 
-        send_free_otp = st.button(
-            "인증번호 발송",
-            key="btn_free_send_otp",
-            use_container_width=True,
-        )
-        free_otp_code = st.text_input(
-            "이메일로 받은 인증번호 6자리 *",
-            max_chars=6,
-            key="free_otp_input",
-        ).strip()
-
-        if send_free_otp:
-            if not free_email or "@" not in free_email:
-                st.error("올바른 이메일 주소를 먼저 입력해 주세요.")
-            elif not free_company or not free_name:
-                st.error("회사명과 사용자 이름을 입력해 주세요.")
-            else:
-                ok, msg = _issue_otp(
-                    free_email, scope="free_reg", purpose="무료 사용 등록"
+            col_otp, col_reg = st.columns(2)
+            with col_otp:
+                send_free_otp = st.form_submit_button(
+                    "인증번호 발송",
+                    key="btn_free_send_otp",
+                    use_container_width=True,
                 )
-                if ok:
-                    st.success(msg)
-                else:
-                    st.error(msg)
-
-        btn_free = st.button(
-            "인증 확인 및 무료 등록",
-            key="btn_free_submit",
-            type="primary",
-            use_container_width=True,
-        )
-        if btn_free:
-            if not free_email or "@" not in free_email:
-                st.error("올바른 이메일 주소를 입력해 주세요.")
-            elif not free_company or not free_name:
-                st.error("회사명과 사용자 이름을 입력해 주세요.")
-            else:
-                ok_otp, msg_otp = _verify_otp(
-                    free_email,
-                    scope="free_reg",
-                    input_code=free_otp_code,
+            with col_reg:
+                btn_free = st.form_submit_button(
+                    "인증 확인 및 무료 등록",
+                    key="btn_free_submit",
+                    type="primary",
+                    use_container_width=True,
                 )
-                if not ok_otp:
-                    st.error(msg_otp)
+
+            if send_free_otp:
+                if not free_email or "@" not in free_email:
+                    st.error("올바른 이메일 주소를 먼저 입력해 주세요.")
+                elif not free_company or not free_name:
+                    st.error("회사명과 사용자 이름을 입력해 주세요.")
                 else:
-                    res = evaluate_and_sync_access(
-                        email=free_email,
-                        company_name=free_company,
-                        user_name=free_name,
-                        phone=free_phone,
-                        otp_verified=True,
-                        action="FREE_REGISTER",
+                    ok, msg = _issue_otp(
+                        free_email,
+                        scope="free_reg",
+                        purpose="무료 사용 등록",
                     )
-                    if res.get("allowed"):
-                        _complete_login_session(free_email, res)
-                        st.success(
-                            "무료 사용 등록 및 인증이 완료되었습니다!"
-                        )
-                        st.rerun()
+                    if ok:
+                        st.success(msg)
                     else:
-                        err_free = res.get(
-                            "message",
-                            "무료 등록 처리 중 오류가 발생했습니다.",
+                        st.error(msg)
+
+            if btn_free:
+                if not free_email or "@" not in free_email:
+                    st.error("올바른 이메일 주소를 입력해 주세요.")
+                elif not free_company or not free_name:
+                    st.error("회사명과 사용자 이름을 입력해 주세요.")
+                else:
+                    ok_otp, msg_otp = _verify_otp(
+                        free_email,
+                        scope="free_reg",
+                        input_code=free_otp_code,
+                    )
+                    if not ok_otp:
+                        st.error(msg_otp)
+                    else:
+                        res = evaluate_and_sync_access(
+                            email=free_email,
+                            company_name=free_company,
+                            user_name=free_name,
+                            phone=free_phone,
+                            otp_verified=True,
+                            action="FREE_REGISTER",
                         )
-                        st.error(err_free)
+                        if res.get("allowed"):
+                            _complete_login_session(free_email, res)
+                            st.success(
+                                "무료 사용 등록 및 인증이 완료되었습니다!"
+                            )
+                            st.rerun()
+                        else:
+                            err_free = res.get(
+                                "message",
+                                "무료 등록 처리 중 오류가 발생했습니다.",
+                            )
+                            st.error(err_free)
 
     # ---------------------------------------------------------
     # 3. 연간 멤버십 등록 (pending_members 가등록)
