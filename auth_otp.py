@@ -306,10 +306,10 @@ def render_auth_gate() -> Optional[Dict[str, Any]]:
             if not login_email or "@" not in login_email:
                 st.error("올바른 이메일 주소를 입력해 주세요.")
             else:
-                user_row = get_user_record(login_email)
-                dom_rule = get_domain_rule(login_email)
                 admin_ok = is_admin_email(login_email)
-                if not user_row and not dom_rule and not admin_ok:
+                user_row = None if admin_ok else get_user_record(login_email)
+                dom_rule = None if (admin_ok or user_row) else get_domain_rule(login_email)
+                if not admin_ok and not user_row and not dom_rule:
                     err_msg = (
                         "등록되지 않은 이메일입니다. '무료 사용 등록' 또는 "
                         "'연간 멤버십 등록' 탭을 이용해 주세요."
