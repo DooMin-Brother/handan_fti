@@ -261,10 +261,16 @@ section[data-testid="stSidebar"] h3 {
 st.title("한단제어기술 인공지능 기술지원")
 st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
 
+import time
+
 if not render_login_gate():
     st.stop()
 
-sync_access_with_sheets()
+_now = time.time()
+if _now - st.session_state.get("_last_sheet_sync", 0) > 300:
+    sync_access_with_sheets()
+    st.session_state["_last_sheet_sync"] = _now
+
 if st.session_state.get("access_denied"):
     st.error(st.session_state.get("access_denied_msg", "접근 권한이 제한되었습니다."))
     st.stop()
