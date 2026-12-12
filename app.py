@@ -267,7 +267,10 @@ if not render_login_gate():
     st.stop()
 
 _now = time.time()
-if _now - st.session_state.get("_last_sheet_sync", 0) > 300:
+if "_last_sheet_sync" not in st.session_state:
+    # 로그인 게이트에서 방금 권한을 확인했으므로 직후 중복 조회 생략
+    st.session_state["_last_sheet_sync"] = _now
+elif _now - st.session_state["_last_sheet_sync"] > 300:
     sync_access_with_sheets()
     st.session_state["_last_sheet_sync"] = _now
 
