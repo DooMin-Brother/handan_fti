@@ -229,9 +229,6 @@ section[data-testid="stSidebar"] hr {
 section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
     gap: 0.45rem !important;
 }
-section[data-testid="stSidebar"] hr {
-    margin: 0.5rem 0 !important;
-}
 section[data-testid="stSidebar"] h3 {
     margin-top: 0.2rem !important;
     margin-bottom: 0.25rem !important;
