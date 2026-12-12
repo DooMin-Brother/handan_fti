@@ -581,6 +581,18 @@ def evaluate_and_sync_access(
             "message": "올바른 이메일 주소를 입력해 주세요.",
         }
 
+    # 1) 관리자 무료 계정 (시트 조회 생략 후 즉시 통과)
+    if is_admin_email(clean_email):
+        return {
+            "allowed": True,
+            "user_email": clean_email,
+            "plan_type": "관리자무료",
+            "company_name": company_name or "한단제어기술",
+            "user_name": user_name or "관리자",
+            "remaining_count": 9999,
+            "message": "관리자 무료 권한으로 접속되었습니다.",
+        }
+
     sync_approved_pending_members()
 
     now = _now_kst()
