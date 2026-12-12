@@ -119,7 +119,7 @@ def _is_truthy(val: Any) -> bool:
     s = str(val or "").strip().upper()
     return s in ("TRUE", "1", "YES", "Y", "활성", "완료", "확인")
 
-
+@st.cache_resource(ttl=1800)
 def _get_spreadsheet():
     if gspread is None or Credentials is None:
         msg = "gspread 또는 google-auth 패키지가 설치되어 있지 않습니다."
@@ -155,6 +155,7 @@ def _get_spreadsheet():
     return gc.open_by_key(sheet_id)
 
 
+@st.cache_resource(ttl=1800)
 def _get_ws(sheet_name: str):
     ss = _get_spreadsheet()
     return ss.worksheet(sheet_name)
