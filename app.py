@@ -215,6 +215,10 @@ div:has(> iframe[height="0"]) {
     margin: 0 !important;
     padding: 0 !important;
 }
+section[data-testid="stSidebar"] hr {
+    margin-top: 1.2rem !important;
+    margin-bottom: 1.2rem !important;
+}
 [data-testid="stAppViewContainer"], [data-testid="stMain"] {
     overflow-anchor: none !important;
 }
