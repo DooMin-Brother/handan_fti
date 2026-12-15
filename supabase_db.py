@@ -15,6 +15,15 @@ REAUTH_INTERVAL_DAYS = 30   # 기업·유료 회원 유효성 정기 재확인 �
 COOKIE_RT_NAME = "fti_rt"        # 자동 로그인 토큰 쿠키
 COOKIE_TS_NAME = "fti_auth_ts"   # 마지막 수동 로그인 시각 쿠키
 
+# 관리자 판별 기준 (구글 시트 '관리자무료' 등급 또는 관리자 이메일)
+ADMIN_PLANS = {"관리자무료"}
+ADMIN_EMAILS = {
+    "callonus@handancity.co.kr",
+    "handancity@hanmail.net",
+    "dooroodroo@gmail.com",
+    "ht.kim@handancity.co.kr",
+}
+
 # 포털·개인 메일 도메인 목록 (기업 도메인 자동 매핑 제외 대상)
 PUBLIC_EMAIL_DOMAINS = {
     "naver.com", "hanmail.net", "daum.net", "nate.com",
@@ -57,6 +66,35 @@ def get_supabase() -> Client:
     url = st.secrets["SUPABASE_URL"]
     key = st.secrets["SUPABASE_KEY"]
     return create_client(url, key)
+
+
+def is_admin_user() -> bool:
+    """현재 로그인한 사용자가 관리자인지 확인"""
+    if not st.session_state.get("sb_user_id"):
+        return False
+    profile = st.session_state.get("sb_profile") or {}
+    plan = (profile.get("plan") or "").strip()
+    email = (profile.get("email") or st.session_state.get("user_email") or "").strip().lower()
+    return plan in ADMIN_PLANS or email in ADMIN_EMAILS
+
+
+def _apply_role_based_ui() -> None:
+    """비로그인 및 일반 사용자 화면에서는 앱 관리/개발자 툴바를 숨기고, 관리자 로그인 시에만 표시"""
+    if is_admin_user():
+        return
+    st.markdown(
+        """
+        <style>
+        #MainMenu {visibility: hidden;}
+        [data-testid="stToolbar"] {display: none !important;}
+        [data-testid="stAppDeployButton"] {display: none !important;}
+        [data-testid="manage-app-button"] {display: none !important;}
+        div[class*="viewerBadge"] {display: none !important;}
+        footer {visibility: hidden;}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def _render_cookie_sync() -> None:
@@ -253,6 +291,7 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
 def render_supabase_login_gate() -> bool:
     """로그인 완료 시 True, 미로그인·만료·30일 재확인 시 로그인/회원가입 화면 표시"""
     if st.session_state.get("sb_user_id"):
+        _apply_role_based_ui()
         _render_cookie_sync()
         return True
 
@@ -316,11 +355,13 @@ def render_supabase_login_gate() -> bool:
                             st.session_state["sb_profile"] = profile
                             if session.refresh_token:
                                 st.session_state["cookie_sync_token"] = session.refresh_token
+                            _apply_role_based_ui()
                             _render_cookie_sync()
                             return True
                 except Exception:
                     st.session_state["cookie_clear"] = True
 
+    _apply_role_based_ui()
     _render_cookie_sync()
 
     st.markdown("### 🔐 한단제어기술 FTI 로그인")
@@ -577,6 +618,7 @@ def render_chat_history_sidebar() -> None:
     if not user_id:
         return
 
+    _apply_role_based_ui()
     _render_cookie_sync()
 
     profile = st.session_state.get("sb_profile") or {}
