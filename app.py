@@ -14,6 +14,12 @@ from streamlit.components.v1 import html as st_html
 from auth_otp import render_login_gate
 from tts_engine import speak_answer_fast
 from access_control import evaluate_and_sync_access
+from supabase_db import (
+    render_supabase_login_gate,
+    render_chat_history_sidebar,
+    check_and_increment_usage,
+    save_turn_to_supabase,
+)
 
 FTI_SHEET_ID = "16TY9O7ECZ8rMSep3Lz-Fcv0DFM7pXHgSk7XrMP3HrT4"
 
@@ -264,19 +270,7 @@ st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
 
 import time
 
-if not render_login_gate():
-    st.stop()
-
-_now = time.time()
-if "_last_sheet_sync" not in st.session_state:
-    # 로그인 게이트에서 방금 권한을 확인했으므로 직후 중복 조회 생략
-    st.session_state["_last_sheet_sync"] = _now
-elif _now - st.session_state["_last_sheet_sync"] > 300:
-    sync_access_with_sheets()
-    st.session_state["_last_sheet_sync"] = _now
-
-if st.session_state.get("access_denied"):
-    st.error(st.session_state.get("access_denied_msg", "접근 권한이 제한되었습니다."))
+if not render_supabase_login_gate():
     st.stop()
 
 # Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
@@ -301,6 +295,7 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
+    render_chat_history_sidebar()
     st.markdown("### 📞 문의 안내")
     st.markdown(
         """
@@ -1846,6 +1841,11 @@ latest_turn_area = st.container()
 older_history_area = st.container()
 
 if raw_prompt:
+    allowed, limit_msg = check_and_increment_usage()
+    if not allowed:
+        st.warning(limit_msg)
+        st.stop()
+
     user_input = raw_prompt.text or ""
     active_file = list(raw_prompt.files) if raw_prompt.files else []
 
@@ -1878,6 +1878,7 @@ if raw_prompt:
 
             _render_assistant_content(answer_text)
             st.session_state.messages.append({"role": "assistant", "content": answer_text})
+            save_turn_to_supabase(file_label + corrected_input, answer_text)
 
             if is_voice_query:
                 next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
