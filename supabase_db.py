@@ -14,6 +14,26 @@ PUBLIC_EMAIL_DOMAINS = {
     "yahoo.com", "yahoo.co.kr", "icloud.com", "me.com",
 }
 
+# 유료/무제한 질문이 허용되는 등급 목록 (한글 시트 값 + 영문 호환)
+PAID_PLAN_TYPES = {
+    "paid", "enterprise", "company",
+    "연간개인",
+    "연간기업",
+    "연간기업(10인미만)",
+    "연간기업(10~30인)",
+    "연간기업(31인이상)",
+    "관리자무료",
+}
+
+# 기업 요금제별 최대 허용 가입 인원 (None = 무제한)
+COMPANY_SEAT_LIMITS = {
+    "연간기업(10인미만)": 9,
+    "연간기업(10~30인)": 30,
+    "연간기업(31인이상)": None,
+    "연간기업": None,
+    "관리자무료": None,
+}
+
 
 @st.cache_resource
 def get_supabase() -> Client:
@@ -29,6 +49,15 @@ def _normalize_phone(raw: str) -> str:
 def _extract_domain(email: str) -> str:
     email = (email or "").strip().lower()
     return email.split("@", 1)[1] if "@" in email else ""
+
+
+def _is_paid_plan(plan: str, expire_date: str | None) -> bool:
+    p = (plan or "무료").strip().lower()
+    if p not in {x.lower() for x in PAID_PLAN_TYPES}:
+        return False
+    if expire_date and str(expire_date) < str(date.today()):
+        return False
+    return True
 
 
 def _lookup_company_domain(domain: str) -> dict | None:
@@ -54,8 +83,14 @@ def _lookup_company_domain(domain: str) -> dict | None:
     return row
 
 
+def _count_domain_members(domain: str) -> int:
+    """현재 해당 기업 도메인으로 가입된 회원 수 조회"""
+    sb = get_supabase()
+    res = sb.table("profiles").select("id", count="exact").eq("email_domain", domain).execute()
+    return int(res.count or len(res.data or []))
+
+
 def _resolve_company_name(domain_info: dict | None, user_input_company: str) -> str:
-    """등록된 도메인은 공식 회사명 우선 적용, 미등록 기업은 사용자 입력 회사명 사용"""
     if domain_info and domain_info.get("company_name"):
         return str(domain_info["company_name"]).strip()
     return (user_input_company or "").strip()
@@ -98,7 +133,7 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
             "email_domain": domain,
             "company_name": domain_info["company_name"] if domain_info else "미입력",
             "department": "미입력",
-            "plan": (domain_info.get("plan_type") or "paid") if domain_info else "free",
+            "plan": (domain_info.get("plan_type") or "연간기업(10인미만)") if domain_info else "무료",
             "expire_date": domain_info.get("expire_date") if domain_info else None,
             "daily_usage": 0,
             "last_usage_date": str(date.today()),
@@ -107,7 +142,7 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
         return base_profile
 
     if domain_info:
-        target_plan = (domain_info.get("plan_type") or "paid").lower()
+        target_plan = (domain_info.get("plan_type") or "연간기업(10인미만)").strip()
         target_company = domain_info.get("company_name") or profile.get("company_name")
         target_expire = domain_info.get("expire_date")
 
@@ -211,12 +246,23 @@ def render_supabase_login_gate() -> bool:
                 st.error("이미 가입된 휴대폰 번호입니다. 기존 계정으로 로그인해 주세요.")
                 return False
 
-            # 등록된 기업/단체 도메인 확인 및 소속명·팀명 결정
+            # 등록된 기업/단체 도메인 확인 및 인원 구간(Seat) 제한 검사
             domain_info = _lookup_company_domain(domain)
             assigned_company = _resolve_company_name(domain_info, s_company)
             assigned_dept = s_dept
-            assigned_plan = (domain_info.get("plan_type") or "paid").lower() if domain_info else "free"
+            assigned_plan = (domain_info.get("plan_type") or "연간기업(10인미만)").strip() if domain_info else "무료"
             assigned_expire = domain_info.get("expire_date") if domain_info else None
+
+            if domain_info:
+                max_seats = COMPANY_SEAT_LIMITS.get(assigned_plan)
+                if max_seats is not None:
+                    current_count = _count_domain_members(domain)
+                    if current_count >= max_seats:
+                        st.error(
+                            f"[{assigned_company}]의 현재 계약 구간({assigned_plan}, 최대 {max_seats}명) 등록 인원이 "
+                            "모두 찼습니다. 인원 구간 상향 문의: 031-478-4970 / handancity@handancity.co.kr"
+                        )
+                        return False
 
             try:
                 auth_res = sb.auth.sign_up({"email": s_email, "password": s_pw})
@@ -255,7 +301,7 @@ def render_supabase_login_gate() -> bool:
 
                 if domain_info:
                     st.success(
-                        f"[{assigned_company} {assigned_dept}] 등록 기업 도메인으로 확인되었습니다. "
+                        f"[{assigned_company} {assigned_dept}] {assigned_plan} 등급으로 확인되었습니다. "
                         f"{s_email} 메일함에서 인증 링크를 클릭하신 뒤 로그인해 주세요."
                     )
                 else:
@@ -281,10 +327,10 @@ def check_and_increment_usage() -> tuple[bool, str]:
         return True, ""
 
     today_str = str(date.today())
-    plan = (profile.get("plan") or "free").lower()
+    plan = profile.get("plan") or "무료"
     expire_date = profile.get("expire_date")
 
-    is_paid = (plan in ("paid", "enterprise", "company")) and (not expire_date or str(expire_date) >= today_str)
+    is_paid = _is_paid_plan(plan, expire_date)
 
     last_date = str(profile.get("last_usage_date") or "")
     usage = int(profile.get("daily_usage") or 0) if last_date == today_str else 0
@@ -340,7 +386,8 @@ def render_chat_history_sidebar() -> None:
         return
 
     profile = st.session_state.get("sb_profile") or {}
-    plan = (profile.get("plan") or "free").upper()
+    plan = profile.get("plan") or "무료"
+    expire_date = profile.get("expire_date")
     usage = int(profile.get("daily_usage") or 0)
     company = profile.get("company_name") or ""
     dept = profile.get("department") or ""
@@ -348,7 +395,7 @@ def render_chat_history_sidebar() -> None:
 
     org_label = f"{company} ({dept})" if dept else company
     st.markdown("### 👤 회원 정보")
-    badge = "🌟 유료/기업(무제한)" if plan in ("PAID", "ENTERPRISE", "COMPANY") else f"🆓 무료 ({usage}/{FREE_DAILY_LIMIT}회)"
+    badge = f"🌟 {plan} (무제한)" if _is_paid_plan(plan, expire_date) else f"🆓 무료 ({usage}/{FREE_DAILY_LIMIT}회)"
     st.caption(f"{org_label} · {user_name} · {badge}")
 
     col1, col2 = st.columns(2)
