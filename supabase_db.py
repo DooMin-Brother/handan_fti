@@ -1,12 +1,19 @@
 import os
 import re
+import time
+import urllib.parse
 from datetime import date
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from supabase import create_client, Client
 
-TRIAL_DAYS_LIMIT = 5     # 일반회원 무료 체험 기간 (5일)
-TRIAL_TOTAL_QUOTA = 30   # 일반회원 무료 체험 총 질문 한도 (30회)
+TRIAL_DAYS_LIMIT = 5        # 일반회원 무료 체험 기간 (5일)
+TRIAL_TOTAL_QUOTA = 30      # 일반회원 무료 체험 총 질문 한도 (30회)
+REAUTH_INTERVAL_DAYS = 30   # 기업·유료 회원 유효성 정기 재확인 주기 (30일)
+
+COOKIE_RT_NAME = "fti_rt"        # 자동 로그인 토큰 쿠키
+COOKIE_TS_NAME = "fti_auth_ts"   # 마지막 수동 로그인 시각 쿠키
 
 # 포털·개인 메일 도메인 목록 (기업 도메인 자동 매핑 제외 대상)
 PUBLIC_EMAIL_DOMAINS = {
@@ -26,6 +33,15 @@ PAID_PLAN_TYPES = {
     "관리자무료",
 }
 
+# 기업 도메인 기반 등급 목록 (도메인 비활성/만료 시 일반회원 전환 대상)
+CORPORATE_PLAN_TYPES = {
+    "company",
+    "연간기업",
+    "연간기업(10인미만)",
+    "연간기업(10~30인)",
+    "연간기업(31인이상)",
+}
+
 # 기업 요금제별 최대 허용 가입 인원 (None = 무제한)
 COMPANY_SEAT_LIMITS = {
     "연간기업(10인미만)": 9,
@@ -41,6 +57,54 @@ def get_supabase() -> Client:
     url = st.secrets["SUPABASE_URL"]
     key = st.secrets["SUPABASE_KEY"]
     return create_client(url, key)
+
+
+def _render_cookie_sync() -> None:
+    """브라우저 쿠키에 자동 로그인 토큰 및 마지막 수동 로그인 시각을 동기화하거나 삭제"""
+    token_to_set = st.session_state.pop("cookie_sync_token", None)
+    ts_to_set = st.session_state.pop("cookie_sync_ts", None)
+    should_clear = st.session_state.pop("cookie_clear", False)
+
+    if should_clear:
+        components.v1.html(
+            f"""
+            <script>
+            (function() {{
+                var sec = window.parent.location.protocol === "https:" ? "; Secure" : "";
+                window.parent.document.cookie = "{COOKIE_RT_NAME}=; path=/; max-age=0; SameSite=Lax" + sec;
+                window.parent.document.cookie = "{COOKIE_TS_NAME}=; path=/; max-age=0; SameSite=Lax" + sec;
+            }})();
+            </script>
+            """,
+            height=0,
+        )
+        return
+
+    js_lines = []
+    if token_to_set:
+        enc_rt = urllib.parse.quote(token_to_set, safe="")
+        js_lines.append(
+            f'window.parent.document.cookie = "{COOKIE_RT_NAME}={enc_rt}; path=/; max-age=7776000; SameSite=Lax" + sec;'
+        )
+    if ts_to_set:
+        enc_ts = urllib.parse.quote(str(ts_to_set), safe="")
+        js_lines.append(
+            f'window.parent.document.cookie = "{COOKIE_TS_NAME}={enc_ts}; path=/; max-age=7776000; SameSite=Lax" + sec;'
+        )
+
+    if js_lines:
+        body = "\n".join(js_lines)
+        components.v1.html(
+            f"""
+            <script>
+            (function() {{
+                var sec = window.parent.location.protocol === "https:" ? "; Secure" : "";
+                {body}
+            }})();
+            </script>
+            """,
+            height=0,
+        )
 
 
 def _normalize_phone(raw: str) -> str:
@@ -134,7 +198,7 @@ def _load_user_profile(user_id: str) -> dict | None:
 
 
 def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) -> dict:
-    """로그인 시점의 company_domains 기준과 프로필 권한을 최신 상태로 동기화"""
+    """로그인·재접속 시점의 company_domains 기준과 프로필 권한을 최신 상태로 동기화"""
     sb = get_supabase()
     domain = _extract_domain(email)
     domain_info = _lookup_company_domain(domain)
@@ -154,13 +218,15 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
         sb.table("profiles").upsert(base_profile).execute()
         return _load_user_profile(user_id) or base_profile
 
+    current_plan = (profile.get("plan") or "일반회원").strip()
+
     if domain_info:
         target_plan = (domain_info.get("plan_type") or "연간기업(10인미만)").strip()
         target_company = domain_info.get("company_name") or profile.get("company_name")
         target_expire = domain_info.get("expire_date")
 
         if (
-            profile.get("plan") != target_plan
+            current_plan != target_plan
             or profile.get("company_name") != target_company
             or str(profile.get("expire_date") or "") != str(target_expire or "")
         ):
@@ -172,19 +238,98 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
             }
             sb.table("profiles").update(updates).eq("id", user_id).execute()
             profile.update(updates)
+    elif current_plan.lower() in {x.lower() for x in CORPORATE_PLAN_TYPES}:
+        # 기업 도메인 계약이 해지되었거나 만료된 경우 일반회원으로 복귀
+        updates = {
+            "plan": "일반회원",
+            "expire_date": None,
+        }
+        sb.table("profiles").update(updates).eq("id", user_id).execute()
+        profile.update(updates)
 
     return profile
 
 
 def render_supabase_login_gate() -> bool:
-    """로그인 완료 시 True, 미로그인 시 로그인/회원가입 화면 표시 후 False 반환"""
+    """로그인 완료 시 True, 미로그인·만료·30일 재확인 시 로그인/회원가입 화면 표시"""
     if st.session_state.get("sb_user_id"):
+        _render_cookie_sync()
         return True
 
-    st.markdown("### 🔐 한단제어기술 FTI 로그인")
-    tab_login, tab_signup = st.tabs(["로그인", "회원가입"])
-
     sb = get_supabase()
+
+    # 저장된 브라우저 쿠키가 있으면 자동 로그인 검증 시도
+    if not st.session_state.get("cookie_clear"):
+        raw_rt = ""
+        raw_ts = ""
+        try:
+            raw_rt = st.context.cookies.get(COOKIE_RT_NAME, "")
+            raw_ts = st.context.cookies.get(COOKIE_TS_NAME, "")
+        except Exception:
+            raw_rt = ""
+            raw_ts = ""
+
+        if raw_rt:
+            # 1) 마지막 수동 로그인으로부터 30일 경과 여부 검사 (기업·유료 회원 정기 유효성 체크)
+            is_reauth_due = True
+            if raw_ts:
+                try:
+                    elapsed_sec = time.time() - float(urllib.parse.unquote(raw_ts))
+                    if 0 <= elapsed_sec < REAUTH_INTERVAL_DAYS * 86400:
+                        is_reauth_due = False
+                except ValueError:
+                    is_reauth_due = True
+
+            if is_reauth_due:
+                st.session_state["cookie_clear"] = True
+                st.session_state["login_gate_notice"] = (
+                    f"회원 자격 및 기업 가입자 정기 유효 여부 확인({REAUTH_INTERVAL_DAYS}일 주기)을 위해 "
+                    "다시 로그인해 주세요."
+                )
+            else:
+                rt = urllib.parse.unquote(raw_rt)
+                try:
+                    auth_res = sb.auth.refresh_session(rt)
+                    user = auth_res.user if auth_res else None
+                    session = auth_res.session if auth_res else None
+                    if user and session:
+                        email = (user.email or "").strip().lower()
+                        raw_profile = _load_user_profile(user.id)
+                        profile = _sync_profile_with_domain(user.id, email, raw_profile)
+
+                        plan = profile.get("plan") or "일반회원"
+                        expire_date = profile.get("expire_date")
+
+                        # 2) 일반회원 5일 경과 시 자동 로그인 중단 후 로그인/가입 화면 표시
+                        if (
+                            not _is_paid_plan(plan, expire_date)
+                            and _get_trial_days_elapsed(profile) >= TRIAL_DAYS_LIMIT
+                        ):
+                            st.session_state["cookie_clear"] = True
+                            st.session_state["login_gate_notice"] = (
+                                f"일반회원 무료 체험 기간({TRIAL_DAYS_LIMIT}일)이 경과했습니다. "
+                                "유료회원 전환 신청 또는 아래 안내를 확인하신 뒤 로그인해 주세요."
+                            )
+                        else:
+                            st.session_state["sb_user_id"] = user.id
+                            st.session_state["user_email"] = email
+                            st.session_state["sb_profile"] = profile
+                            if session.refresh_token:
+                                st.session_state["cookie_sync_token"] = session.refresh_token
+                            _render_cookie_sync()
+                            return True
+                except Exception:
+                    st.session_state["cookie_clear"] = True
+
+    _render_cookie_sync()
+
+    st.markdown("### 🔐 한단제어기술 FTI 로그인")
+
+    notice = st.session_state.pop("login_gate_notice", None)
+    if notice:
+        st.warning(notice)
+
+    tab_login, tab_signup = st.tabs(["로그인", "회원가입"])
 
     with tab_login:
         with st.form("sb_login_form"):
@@ -209,6 +354,9 @@ def render_supabase_login_gate() -> bool:
                 st.session_state["sb_user_id"] = user.id
                 st.session_state["user_email"] = email
                 st.session_state["sb_profile"] = profile
+                if auth_res.session and auth_res.session.refresh_token:
+                    st.session_state["cookie_sync_token"] = auth_res.session.refresh_token
+                    st.session_state["cookie_sync_ts"] = str(int(time.time()))
                 st.rerun()
             except Exception as e:
                 err_msg = str(e)
@@ -356,6 +504,10 @@ def check_and_increment_usage() -> tuple[bool, str]:
     if not profile:
         return True, ""
 
+    email = (profile.get("email") or st.session_state.get("user_email") or "").strip().lower()
+    if email:
+        profile = _sync_profile_with_domain(user_id, email, profile)
+
     plan = profile.get("plan") or "일반회원"
     expire_date = profile.get("expire_date")
 
@@ -425,6 +577,8 @@ def render_chat_history_sidebar() -> None:
     if not user_id:
         return
 
+    _render_cookie_sync()
+
     profile = st.session_state.get("sb_profile") or {}
     plan = profile.get("plan") or "일반회원"
     expire_date = profile.get("expire_date")
@@ -454,6 +608,7 @@ def render_chat_history_sidebar() -> None:
         if st.button("🚪 로그아웃", use_container_width=True, key="btn_sb_logout"):
             for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages"):
                 st.session_state.pop(k, None)
+            st.session_state["cookie_clear"] = True
             st.rerun()
 
     st.markdown("#### 💬 이전 대화 기록")
