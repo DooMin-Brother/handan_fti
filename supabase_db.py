@@ -93,6 +93,7 @@ def render_supabase_login_gate() -> bool:
                 sb.table("profiles").insert({
                     "id": user.id,
                     "email": s_email,
+                    "user_name": s_name,
                     "phone": phone_digits,
                     "company_name": s_company or None,
                     "plan": "free",
