@@ -104,7 +104,7 @@ def _render_cookie_sync() -> None:
     should_clear = st.session_state.pop("cookie_clear", False)
 
     if should_clear:
-        components.v1.html(
+        components.html(
             f"""
             <script>
             (function() {{
@@ -132,7 +132,7 @@ def _render_cookie_sync() -> None:
 
     if js_lines:
         body = "\n".join(js_lines)
-        components.v1.html(
+        components.html(
             f"""
             <script>
             (function() {{
