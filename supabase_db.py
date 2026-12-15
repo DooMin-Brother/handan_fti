@@ -5,9 +5,10 @@ import requests
 import streamlit as st
 from supabase import create_client, Client
 
-FREE_DAILY_LIMIT = 10  # 무료 회원 일일 질문 제한 횟수
+TRIAL_DAYS_LIMIT = 5     # 일반회원 무료 체험 기간 (5일)
+TRIAL_TOTAL_QUOTA = 30   # 일반회원 무료 체험 총 질문 한도 (30회)
 
-# 개인용 무료 이메일 도메인 목록 (단체 자동 매핑 제외 대상)
+# 포털·개인 메일 도메인 목록 (기업 도메인 자동 매핑 제외 대상)
 PUBLIC_EMAIL_DOMAINS = {
     "naver.com", "hanmail.net", "daum.net", "nate.com",
     "gmail.com", "kakao.com", "hotmail.com", "outlook.com",
@@ -52,12 +53,24 @@ def _extract_domain(email: str) -> str:
 
 
 def _is_paid_plan(plan: str, expire_date: str | None) -> bool:
-    p = (plan or "무료").strip().lower()
+    p = (plan or "일반회원").strip().lower()
     if p not in {x.lower() for x in PAID_PLAN_TYPES}:
         return False
     if expire_date and str(expire_date) < str(date.today()):
         return False
     return True
+
+
+def _get_trial_days_elapsed(profile: dict) -> int:
+    """가입일(created_at) 기준 경과 일수 계산 (당일=0일차)"""
+    created_raw = str(profile.get("created_at") or "")[:10]
+    if not created_raw:
+        return 0
+    try:
+        signup_date = date.fromisoformat(created_raw)
+        return max(0, (date.today() - signup_date).days)
+    except ValueError:
+        return 0
 
 
 def _lookup_company_domain(domain: str) -> dict | None:
@@ -97,7 +110,7 @@ def _resolve_company_name(domain_info: dict | None, user_input_company: str) -> 
 
 
 def _sync_signup_to_sheet(payload: dict) -> None:
-    """기존 한단제어기술_FTI_고객권한관리 Apps Script 웹훅이 설정된 경우 시트에도 신규 회원 기록"""
+    """한단제어기술_FTI_고객권한관리 Apps Script 웹훅 호출하여 구글 시트 Users 탭에 기록"""
     webhook_url = ""
     try:
         webhook_url = st.secrets.get("AUTH_WEBHOOK_URL", "")
@@ -133,13 +146,13 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
             "email_domain": domain,
             "company_name": domain_info["company_name"] if domain_info else "미입력",
             "department": "미입력",
-            "plan": (domain_info.get("plan_type") or "연간기업(10인미만)") if domain_info else "무료",
+            "plan": (domain_info.get("plan_type") or "연간기업(10인미만)") if domain_info else "일반회원",
             "expire_date": domain_info.get("expire_date") if domain_info else None,
             "daily_usage": 0,
             "last_usage_date": str(date.today()),
         }
         sb.table("profiles").upsert(base_profile).execute()
-        return base_profile
+        return _load_user_profile(user_id) or base_profile
 
     if domain_info:
         target_plan = (domain_info.get("plan_type") or "연간기업(10인미만)").strip()
@@ -208,6 +221,17 @@ def render_supabase_login_gate() -> bool:
                     st.error(f"로그인 실패: 이메일 또는 비밀번호를 확인해 주세요. ({e})")
 
     with tab_signup:
+        st.info(
+            f"""
+            **📋 회원 등급 및 이용 안내**
+            * **일반회원 (가입 즉시 자동 적용):** 회원가입 및 이메일 인증 완료 후 **가입일로부터 {TRIAL_DAYS_LIMIT}일간 총 {TRIAL_TOTAL_QUOTA}회** 무료로 기술지원 AI를 이용하실 수 있습니다. *(※ 이메일 및 휴대폰 번호 기준 1회 제공)*
+            * **유료회원 전환 안내 (연간개인 / 연간기업):**
+              1. 먼저 아래 양식으로 **일반회원 가입**을 완료해 주세요. *(사전 계약된 기업 도메인 이메일 가입 시 즉시 기업 유료 등급 적용)*
+              2. 유료 구독 신청 및 입금 확인 후 관리자 승인 시 즉시 **유료회원**으로 전환됩니다.
+              * 📞 유료 가입 및 기업 단체(10인 미만 / 10~30인 / 31인 이상) 문의: **031-478-4970** / `handancity@handancity.co.kr`
+            """
+        )
+
         with st.form("sb_signup_form"):
             s_name = st.text_input("이름 *", placeholder="홍길동").strip()
             s_email = st.text_input("이메일 (회사 도메인 권장) *", placeholder="example@company.co.kr").strip().lower()
@@ -240,7 +264,7 @@ def render_supabase_login_gate() -> bool:
                 st.error("이름, 이메일, 비밀번호(6자 이상), 휴대폰 번호, 회사명, 소속 팀/부서를 모두 입력해 주세요.")
                 return False
 
-            # 전화번호 중복 가입 사전 차단
+            # 전화번호 중복 가입 사전 차단 (이메일+휴대폰 기준 체험 리셋 방지)
             dup = sb.table("profiles").select("id").eq("phone", phone_digits).limit(1).execute()
             if dup.data:
                 st.error("이미 가입된 휴대폰 번호입니다. 기존 계정으로 로그인해 주세요.")
@@ -250,7 +274,7 @@ def render_supabase_login_gate() -> bool:
             domain_info = _lookup_company_domain(domain)
             assigned_company = _resolve_company_name(domain_info, s_company)
             assigned_dept = s_dept
-            assigned_plan = (domain_info.get("plan_type") or "연간기업(10인미만)").strip() if domain_info else "무료"
+            assigned_plan = (domain_info.get("plan_type") or "연간기업(10인미만)").strip() if domain_info else "일반회원"
             assigned_expire = domain_info.get("expire_date") if domain_info else None
 
             if domain_info:
@@ -316,7 +340,7 @@ def render_supabase_login_gate() -> bool:
 
 
 def check_and_increment_usage() -> tuple[bool, str]:
-    """질문 전 등급/만료일/일일 사용량 검사 및 +1 증가"""
+    """질문 전 등급/만료일/체험 한도(가입일 기준 5일, 누적 30회) 검사 및 +1 증가"""
     user_id = st.session_state.get("sb_user_id")
     if not user_id:
         return False, "로그인이 필요합니다."
@@ -326,22 +350,32 @@ def check_and_increment_usage() -> tuple[bool, str]:
     if not profile:
         return True, ""
 
-    today_str = str(date.today())
-    plan = profile.get("plan") or "무료"
+    plan = profile.get("plan") or "일반회원"
     expire_date = profile.get("expire_date")
 
-    is_paid = _is_paid_plan(plan, expire_date)
+    # 유료회원(연간개인, 연간기업, 관리자무료)이고 만료되지 않았으면 제한 없이 통과
+    if _is_paid_plan(plan, expire_date):
+        st.session_state["sb_profile"] = profile
+        return True, ""
 
-    last_date = str(profile.get("last_usage_date") or "")
-    usage = int(profile.get("daily_usage") or 0) if last_date == today_str else 0
-
-    if not is_paid and usage >= FREE_DAILY_LIMIT:
+    # 일반회원: 가입일 기준 5일 경과 여부 검사
+    days_elapsed = _get_trial_days_elapsed(profile)
+    if days_elapsed >= TRIAL_DAYS_LIMIT:
         return False, (
-            f"무료 회원은 하루 {FREE_DAILY_LIMIT}회까지 질문할 수 있습니다. "
-            "유료 전환 문의: 031-478-4970 / handancity@handancity.co.kr"
+            f"일반회원 무료 체험 기간({TRIAL_DAYS_LIMIT}일)이 만료되었습니다. "
+            "유료회원 전환 문의: 031-478-4970 / handancity@handancity.co.kr"
         )
 
-    new_usage = usage + 1
+    # 일반회원: 누적 30회 한도 검사 (daily_usage 컬럼을 누적 카운트로 사용)
+    total_used = int(profile.get("daily_usage") or 0)
+    if total_used >= TRIAL_TOTAL_QUOTA:
+        return False, (
+            f"일반회원 무료 체험 한도({TRIAL_TOTAL_QUOTA}회)를 모두 사용하셨습니다. "
+            "유료회원 전환 문의: 031-478-4970 / handancity@handancity.co.kr"
+        )
+
+    new_usage = total_used + 1
+    today_str = str(date.today())
     sb.table("profiles").update({
         "daily_usage": new_usage,
         "last_usage_date": today_str,
@@ -386,16 +420,22 @@ def render_chat_history_sidebar() -> None:
         return
 
     profile = st.session_state.get("sb_profile") or {}
-    plan = profile.get("plan") or "무료"
+    plan = profile.get("plan") or "일반회원"
     expire_date = profile.get("expire_date")
-    usage = int(profile.get("daily_usage") or 0)
+    total_used = int(profile.get("daily_usage") or 0)
+    days_elapsed = _get_trial_days_elapsed(profile)
+    days_left = max(0, TRIAL_DAYS_LIMIT - days_elapsed)
     company = profile.get("company_name") or ""
     dept = profile.get("department") or ""
     user_name = profile.get("user_name") or profile.get("email", "")
 
     org_label = f"{company} ({dept})" if dept else company
     st.markdown("### 👤 회원 정보")
-    badge = f"🌟 {plan} (무제한)" if _is_paid_plan(plan, expire_date) else f"🆓 무료 ({usage}/{FREE_DAILY_LIMIT}회)"
+    badge = (
+        f"🌟 {plan} (무제한)"
+        if _is_paid_plan(plan, expire_date)
+        else f"🆓 일반회원 (잔여 {days_left}일 · {total_used}/{TRIAL_TOTAL_QUOTA}회)"
+    )
     st.caption(f"{org_label} · {user_name} · {badge}")
 
     col1, col2 = st.columns(2)
