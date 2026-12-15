@@ -187,8 +187,8 @@ def render_supabase_login_gate() -> bool:
             col_c, col_d = st.columns(2)
             with col_c:
                 s_company = st.text_input(
-                    "회사명 (개인은 '개인', 회사는 회사명)",
-                    value="개인",
+                    "회사명 (선택)",
+                    placeholder="예: 한단제어기술 (미입력 시 '개인'으로 자동 등록)",
                 ).strip()
             with col_d:
                 s_dept = st.text_input(
