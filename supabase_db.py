@@ -102,7 +102,10 @@ def render_supabase_login_gate() -> bool:
                     "last_usage_date": str(date.today()),
                 }).execute()
 
-                st.success("회원가입이 완료되었습니다. '로그인' 탭에서 바로 로그인해 주세요.")
+                st.success(
+                    f"인증 메일을 {s_email} 주소로 발송했습니다. "
+                    "메일함에서 인증 링크를 클릭하신 뒤 '로그인' 탭에서 로그인해 주세요."
+                )
             except Exception as e:
                 st.error(f"회원가입 실패: {e}")
 
