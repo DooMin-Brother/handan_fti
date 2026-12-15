@@ -63,7 +63,8 @@ def render_supabase_login_gate() -> bool:
             except Exception as e:
                 st.error(f"로그인 실패: 이메일 또는 비밀번호를 확인해 주세요. ({e})")
 
-    with st.form("sb_signup_form"):
+    with tab_signup:
+        with st.form("sb_signup_form"):
             s_name = st.text_input("이름 *", placeholder="홍길동").strip()
             s_email = st.text_input("이메일 *", placeholder="example@company.co.kr").strip().lower()
             s_pw = st.text_input("비밀번호 (6자 이상) *", type="password")
