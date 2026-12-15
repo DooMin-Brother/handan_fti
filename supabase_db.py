@@ -63,8 +63,8 @@ def render_supabase_login_gate() -> bool:
             except Exception as e:
                 st.error(f"로그인 실패: 이메일 또는 비밀번호를 확인해 주세요. ({e})")
 
-    with tab_signup:
-        with st.form("sb_signup_form"):
+    with st.form("sb_signup_form"):
+            s_name = st.text_input("이름 *", placeholder="홍길동").strip()
             s_email = st.text_input("이메일 *", placeholder="example@company.co.kr").strip().lower()
             s_pw = st.text_input("비밀번호 (6자 이상) *", type="password")
             s_phone = st.text_input("휴대폰 번호 *", placeholder="010-1234-5678")
@@ -73,8 +73,8 @@ def render_supabase_login_gate() -> bool:
 
         if s_submit:
             phone_digits = _normalize_phone(s_phone)
-            if not s_email or len(s_pw) < 6 or len(phone_digits) < 10:
-                st.error("이메일, 비밀번호(6자 이상), 휴대폰 번호를 정확히 입력해 주세요.")
+            if not s_name or not s_email or len(s_pw) < 6 or len(phone_digits) < 10:
+                st.error("이름, 이메일, 비밀번호(6자 이상), 휴대폰 번호를 정확히 입력해 주세요.")
                 return False
 
             # 전화번호 중복 가입 사전 차단
