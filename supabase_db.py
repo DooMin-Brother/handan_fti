@@ -54,14 +54,11 @@ def _lookup_company_domain(domain: str) -> dict | None:
     return row
 
 
-def _resolve_company_name(domain: str, domain_info: dict | None, user_input_company: str) -> str:
-    """등록된 도메인은 공식 회사명, 직접 입력 시 입력값, 그 외 개인 회원은 '개인' 반환"""
+def _resolve_company_name(domain_info: dict | None, user_input_company: str) -> str:
+    """등록된 도메인은 공식 회사명 우선 적용, 미등록 기업은 사용자 입력 회사명 사용"""
     if domain_info and domain_info.get("company_name"):
         return str(domain_info["company_name"]).strip()
-    cleaned = (user_input_company or "").strip()
-    if cleaned and domain not in PUBLIC_EMAIL_DOMAINS:
-        return cleaned
-    return cleaned if cleaned else "개인"
+    return (user_input_company or "").strip()
 
 
 def _sync_signup_to_sheet(payload: dict) -> None:
@@ -99,8 +96,8 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
             "id": user_id,
             "email": email,
             "email_domain": domain,
-            "company_name": domain_info["company_name"] if domain_info else "개인",
-            "department": None,
+            "company_name": domain_info["company_name"] if domain_info else "미입력",
+            "department": "미입력",
             "plan": (domain_info.get("plan_type") or "paid") if domain_info else "free",
             "expire_date": domain_info.get("expire_date") if domain_info else None,
             "daily_usage": 0,
@@ -111,7 +108,7 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
 
     if domain_info:
         target_plan = (domain_info.get("plan_type") or "paid").lower()
-        target_company = domain_info.get("company_name") or profile.get("company_name") or "개인"
+        target_company = domain_info.get("company_name") or profile.get("company_name")
         target_expire = domain_info.get("expire_date")
 
         if (
@@ -127,9 +124,6 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
             }
             sb.table("profiles").update(updates).eq("id", user_id).execute()
             profile.update(updates)
-    elif not profile.get("company_name"):
-        sb.table("profiles").update({"company_name": "개인"}).eq("id", user_id).execute()
-        profile["company_name"] = "개인"
 
     return profile
 
@@ -187,21 +181,28 @@ def render_supabase_login_gate() -> bool:
             col_c, col_d = st.columns(2)
             with col_c:
                 s_company = st.text_input(
-                    "회사명 (선택)",
-                    placeholder="예: 한단제어기술 (미입력 시 '개인'으로 자동 등록)",
+                    "회사명 *",
+                    placeholder="예: 한단제어기술 (개인은 '개인' 입력)",
                 ).strip()
             with col_d:
                 s_dept = st.text_input(
-                    "소속 팀/부서 (선택)",
-                    placeholder="예: 제어설계팀, 기술영업팀",
+                    "소속 팀/부서 *",
+                    placeholder="예: 제어설계팀, 기술영업팀 (개인은 '없음')",
                 ).strip()
             s_submit = st.form_submit_button("회원가입", use_container_width=True)
 
         if s_submit:
             phone_digits = _normalize_phone(s_phone)
             domain = _extract_domain(s_email)
-            if not s_name or not domain or len(s_pw) < 6 or len(phone_digits) < 10:
-                st.error("이름, 올바른 이메일, 비밀번호(6자 이상), 휴대폰 번호를 정확히 입력해 주세요.")
+            if (
+                not s_name
+                or not domain
+                or len(s_pw) < 6
+                or len(phone_digits) < 10
+                or not s_company
+                or not s_dept
+            ):
+                st.error("이름, 이메일, 비밀번호(6자 이상), 휴대폰 번호, 회사명, 소속 팀/부서를 모두 입력해 주세요.")
                 return False
 
             # 전화번호 중복 가입 사전 차단
@@ -212,8 +213,8 @@ def render_supabase_login_gate() -> bool:
 
             # 등록된 기업/단체 도메인 확인 및 소속명·팀명 결정
             domain_info = _lookup_company_domain(domain)
-            assigned_company = _resolve_company_name(domain, domain_info, s_company)
-            assigned_dept = None if assigned_company == "개인" and not s_dept else (s_dept or None)
+            assigned_company = _resolve_company_name(domain_info, s_company)
+            assigned_dept = s_dept
             assigned_plan = (domain_info.get("plan_type") or "paid").lower() if domain_info else "free"
             assigned_expire = domain_info.get("expire_date") if domain_info else None
 
@@ -247,15 +248,14 @@ def render_supabase_login_gate() -> bool:
                     "user_name": s_name,
                     "phone": phone_digits,
                     "company_name": assigned_company,
-                    "department": assigned_dept or "",
+                    "department": assigned_dept,
                     "plan_type": assigned_plan,
                     "paid_expire_date": str(assigned_expire or ""),
                 })
 
                 if domain_info:
-                    dept_label = f" {assigned_dept}" if assigned_dept else ""
                     st.success(
-                        f"[{assigned_company}{dept_label}] 등록 기업 도메인으로 확인되었습니다. "
+                        f"[{assigned_company} {assigned_dept}] 등록 기업 도메인으로 확인되었습니다. "
                         f"{s_email} 메일함에서 인증 링크를 클릭하신 뒤 로그인해 주세요."
                     )
                 else:
@@ -342,7 +342,7 @@ def render_chat_history_sidebar() -> None:
     profile = st.session_state.get("sb_profile") or {}
     plan = (profile.get("plan") or "free").upper()
     usage = int(profile.get("daily_usage") or 0)
-    company = profile.get("company_name") or "개인"
+    company = profile.get("company_name") or ""
     dept = profile.get("department") or ""
     user_name = profile.get("user_name") or profile.get("email", "")
 
