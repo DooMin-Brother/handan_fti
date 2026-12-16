@@ -21,6 +21,22 @@ from supabase_db import (
     save_turn_to_supabase,
 )
 
+def _scroll_to_latest_message():
+    components.html(
+        """
+        <script>
+            setTimeout(function() {
+                const msgs = window.parent.document.querySelectorAll('[data-testid="stChatMessage"]');
+                if (msgs.length > 0) {
+                    const lastMsg = msgs[msgs.length - 1];
+                    lastMsg.scrollIntoView({ behavior: "smooth", block: "start" });
+                }
+            }, 150);
+        </script>
+        """,
+        height=0,
+    )
+
 FTI_SHEET_ID = "16TY9O7ECZ8rMSep3Lz-Fcv0DFM7pXHgSk7XrMP3HrT4"
 
 MANUALS_DIR = os.path.join(os.path.dirname(__file__), "manuals")
