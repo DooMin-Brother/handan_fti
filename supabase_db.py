@@ -85,8 +85,8 @@ def _apply_role_based_ui() -> None:
     st.markdown(
         """
         <style>
-        #MainMenu {visibility: hidden;}
-        [data-testid="stToolbar"] {display: none !important;}
+        #MainMenu, [data-testid="stMainMenu"] {display: none !important;}
+        [data-testid="stToolbarActions"] {display: none !important;}
         [data-testid="stAppDeployButton"] {display: none !important;}
         [data-testid="manage-app-button"] {display: none !important;}
         div[class*="viewerBadge"] {display: none !important;}
