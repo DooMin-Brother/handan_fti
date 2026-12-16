@@ -323,6 +323,7 @@ with st.sidebar:
 - **홈페이지:** `www.handancity.co.kr`
             """
         )
+    st.markdown("---")
     st.markdown("### 🎙️ 현장 음성 제어")
 
     stt_html = """
