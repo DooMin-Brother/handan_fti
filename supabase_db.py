@@ -375,7 +375,7 @@ def render_supabase_login_gate() -> bool:
     with tab_login:
         with st.form("sb_login_form"):
             email = st.text_input("이메일", placeholder="example@company.co.kr").strip().lower()
-            password = st.text_input("비밀번호", type="password")
+            password = st.text_input("비밀번호", type="password", autocomplete="current-password")
             submitted = st.form_submit_button("로그인", use_container_width=True)
 
         if submitted:
