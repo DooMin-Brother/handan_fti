@@ -27,11 +27,14 @@ def _scroll_to_latest_message():
         <script>
             setTimeout(function() {
                 const msgs = window.parent.document.querySelectorAll('[data-testid="stChatMessage"]');
-                if (msgs.length > 0) {
-                    const lastMsg = msgs[msgs.length - 1];
-                    lastMsg.scrollIntoView({ behavior: "smooth", block: "start" });
+                if (msgs.length >= 2) {
+                    // 마지막에서 두 번째(방금 한 사용자 질문)를 화면 최상단으로 이동
+                    const lastUserMsg = msgs[msgs.length - 2];
+                    lastUserMsg.scrollIntoView({ behavior: "smooth", block: "start" });
+                } else if (msgs.length === 1) {
+                    msgs[0].scrollIntoView({ behavior: "smooth", block: "start" });
                 }
-            }, 150);
+            }, 300);
         </script>
         """,
         height=0,
