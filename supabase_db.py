@@ -613,7 +613,7 @@ def save_turn_to_supabase(user_content: str, assistant_content: str) -> None:
 
 
 def render_chat_history_sidebar() -> None:
-    """사이드바 상단에 회원 정보, 새 대화 버튼, 이전 대화 목록 표시"""
+    """사이드바 상단에 회원 정보(1줄) 및 접이식 대화 관리/로그아웃 표시"""
     user_id = st.session_state.get("sb_user_id")
     if not user_id:
         return
@@ -632,61 +632,58 @@ def render_chat_history_sidebar() -> None:
     user_name = profile.get("user_name") or profile.get("email", "")
 
     org_label = f"{company} ({dept})" if dept else company
-    st.markdown("### 👤 회원 정보")
     badge = (
         f"🌟 {plan} (무제한)"
         if _is_paid_plan(plan, expire_date)
         else f"🆓 일반회원 (잔여 {days_left}일 · {total_used}/{TRIAL_TOTAL_QUOTA}회)"
     )
-    st.caption(f"{org_label} · {user_name} · {badge}")
+    st.caption(f"👤 {org_label} · {user_name} · {badge}")
 
-    col1, col2 = st.columns(2)
-    with col1:
-        if st.button("➕ 새 대화", use_container_width=True, key="btn_new_chat"):
-            st.session_state["current_session_id"] = None
-            st.session_state["messages"] = []
-            st.rerun()
-    with col2:
-        if st.button("🚪 로그아웃", use_container_width=True, key="btn_sb_logout"):
-            for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages"):
-                st.session_state.pop(k, None)
-            st.session_state["cookie_clear"] = True
-            st.rerun()
-
-    st.markdown("#### 💬 이전 대화 기록")
-    sb = get_supabase()
-    try:
-        sessions = (
-            sb.table("chat_sessions")
-            .select("id, title, created_at")
-            .eq("user_id", user_id)
-            .order("created_at", desc=True)
-            .limit(15)
-            .execute()
-            .data
-            or []
-        )
-    except Exception:
-        sessions = []
-
-    if not sessions:
-        st.caption("저장된 대화가 없습니다.")
-    else:
-        for s in sessions:
-            is_curr = s["id"] == st.session_state.get("current_session_id")
-            label = f"▶ {s['title']}" if is_curr else s["title"]
-            if st.button(label, key=f"sess_{s['id']}", use_container_width=True):
-                msgs = (
-                    sb.table("chat_messages")
-                    .select("role, content")
-                    .eq("session_id", s["id"])
-                    .order("created_at", desc=False)
-                    .execute()
-                    .data
-                    or []
-                )
-                st.session_state["current_session_id"] = s["id"]
-                st.session_state["messages"] = msgs
+    with st.expander("💬 대화 기록 / 로그아웃", expanded=False):
+        col1, col2 = st.columns(2)
+        with col1:
+            if st.button("➕ 새 대화", use_container_width=True, key="btn_new_chat"):
+                st.session_state["current_session_id"] = None
+                st.session_state["messages"] = []
+                st.rerun()
+        with col2:
+            if st.button("🚪 로그아웃", use_container_width=True, key="btn_sb_logout"):
+                for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages"):
+                    st.session_state.pop(k, None)
+                st.session_state["cookie_clear"] = True
                 st.rerun()
 
-    st.markdown("---")
+        sb = get_supabase()
+        try:
+            sessions = (
+                sb.table("chat_sessions")
+                .select("id, title, created_at")
+                .eq("user_id", user_id)
+                .order("created_at", desc=True)
+                .limit(15)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            sessions = []
+
+        if not sessions:
+            st.caption("저장된 대화가 없습니다.")
+        else:
+            for s in sessions:
+                is_curr = s["id"] == st.session_state.get("current_session_id")
+                label = f"▶ {s['title']}" if is_curr else s["title"]
+                if st.button(label, key=f"sess_{s['id']}", use_container_width=True):
+                    msgs = (
+                        sb.table("chat_messages")
+                        .select("role, content")
+                        .eq("session_id", s["id"])
+                        .order("created_at", desc=False)
+                        .execute()
+                        .data
+                        or []
+                    )
+                    st.session_state["current_session_id"] = s["id"]
+                    st.session_state["messages"] = msgs
+                    st.rerun()
