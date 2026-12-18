@@ -1932,37 +1932,42 @@ if raw_prompt:
 
     render_chat_board(older_history_area, skip_latest_pair=True)
 
-    safe_html("""
+    safe_html(f"""
+    <!-- force_top_{time.time()} -->
     <script>
-    (function() {
+    (function() {{
         const pWin = window.parent || window;
         const doc = pWin.document;
         if (!doc) return;
 
-        function forceTop() {
-            try {
-                const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
-                if (ta && doc.activeElement === ta) ta.blur();
-            } catch (e) {}
+        let touched = false;
+        const cancel = () => {{ touched = true; }};
+        pWin.addEventListener('touchstart', cancel, {{ passive: true, once: true }});
+        pWin.addEventListener('wheel', cancel, {{ passive: true, once: true }});
 
-            const selectors = [
-                'section[data-testid="stMain"]',
-                '[data-testid="stAppViewContainer"]',
-                '[data-testid="stMainBlockContainer"]'
-            ];
-            selectors.forEach((sel) => {
-                const el = doc.querySelector(sel);
-                if (el) el.scrollTop = 0;
-            });
+        function forceTop() {{
+            if (touched) return;
+            try {{
+                const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
+                if (ta) ta.blur();
+            }} catch (e) {{}}
+
+            // 스크롤이 내려가 있는 모든 컨테이너를 최상단(0)으로 이동
+            try {{
+                doc.querySelectorAll('*').forEach((el) => {{
+                    if (el.scrollTop > 0) el.scrollTop = 0;
+                }});
+            }} catch (e) {{}}
+
             if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
             doc.documentElement.scrollTop = 0;
             doc.body.scrollTop = 0;
-            try { pWin.scrollTo(0, 0); } catch (e) {}
-        }
+            try {{ pWin.scrollTo(0, 0); }} catch (e) {{}}
+        }}
 
-        setTimeout(forceTop, 450);
-    })();
+        setTimeout(forceTop, 250);
+        setTimeout(forceTop, 700);
+        setTimeout(forceTop, 1200);
+    }})();
     </script>
     """, height=4)
-else:
-    render_chat_board(older_history_area, skip_latest_pair=False)
