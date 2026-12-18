@@ -17,7 +17,8 @@ from access_control import evaluate_and_sync_access
 from supabase_db import (
     render_supabase_login_gate,
     render_chat_history_sidebar,
-    check_and_increment_usage,
+    check_usage_allowed,
+    increment_usage,
     save_turn_to_supabase,
 )
 
@@ -1890,7 +1891,7 @@ latest_turn_area = st.container()
 older_history_area = st.container()
 
 if raw_prompt:
-    allowed, limit_msg = check_and_increment_usage()
+    allowed, limit_msg = check_usage_allowed()
     if not allowed:
         st.warning(limit_msg)
         st.stop()
@@ -1983,6 +1984,8 @@ if raw_prompt:
 
             st.session_state.messages.append({"role": "assistant", "content": answer_text})
             save_turn_to_supabase(file_label + corrected_input, answer_text)
+            if answer_text and not answer_text.startswith("⚠️"):
+                increment_usage()
 
             if is_voice_query:
                 next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
