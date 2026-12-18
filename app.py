@@ -1927,52 +1927,8 @@ if raw_prompt:
 
             _render_assistant_content(answer_text)
 
-            # 답변 출력 직후(DB 저장·음성 생성 전) 즉시 최상단으로 이동
+            # 답변 출력 직후부터 음성 생성 완료 시점까지 상단 고정 (사용자 터치 시 즉시 해제)
             safe_html(f"""
-            <!-- force_top_now_{time.time()} -->
-            <script>
-            (function() {{
-                const pWin = window.parent || window;
-                const doc = pWin.document;
-                if (!doc) return;
-                function goTop() {{
-                    try {{
-                        const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
-                        if (ta) ta.blur();
-                        doc.querySelectorAll('*').forEach((el) => {{
-                            if (el.scrollTop > 0) el.scrollTop = 0;
-                        }});
-                        if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
-                        doc.documentElement.scrollTop = 0;
-                        doc.body.scrollTop = 0;
-                        pWin.scrollTo(0, 0);
-                    }} catch (e) {{}}
-                }}
-                goTop();
-                setTimeout(goTop, 200);
-            }})();
-            </script>
-            """, height=4)
-
-            st.session_state.messages.append({"role": "assistant", "content": answer_text})
-            save_turn_to_supabase(file_label + corrected_input, answer_text)
-
-            if is_voice_query:
-                next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
-                st.session_state["voice_turn_id"] = next_turn
-                voice_signature = f"{next_turn}::{hash(answer_text)}"
-                if st.session_state.get("last_spoken_signature") != voice_signature:
-                    st.session_state["last_spoken_signature"] = voice_signature
-                    speak_answer_fast(answer_text)
-
-    if len(st.session_state.messages) >= 4:
-        st.markdown("---")
-
-    render_chat_board(older_history_area, skip_latest_pair=True)
-else:
-    render_chat_board(older_history_area, skip_latest_pair=False)
-
-    safe_html(f"""
             <!-- force_top_lock_{time.time()} -->
             <script>
             (function() {{
@@ -2024,3 +1980,21 @@ else:
             }})();
             </script>
             """, height=4)
+
+            st.session_state.messages.append({"role": "assistant", "content": answer_text})
+            save_turn_to_supabase(file_label + corrected_input, answer_text)
+
+            if is_voice_query:
+                next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
+                st.session_state["voice_turn_id"] = next_turn
+                voice_signature = f"{next_turn}::{hash(answer_text)}"
+                if st.session_state.get("last_spoken_signature") != voice_signature:
+                    st.session_state["last_spoken_signature"] = voice_signature
+                    speak_answer_fast(answer_text)
+
+    if len(st.session_state.messages) >= 4:
+        st.markdown("---")
+
+    render_chat_board(older_history_area, skip_latest_pair=True)
+else:
+    render_chat_board(older_history_area, skip_latest_pair=False)
