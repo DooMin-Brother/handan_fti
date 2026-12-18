@@ -1934,10 +1934,14 @@ if raw_prompt:
                 const doc = pWin.document;
                 if (!doc) return;
 
-                let settled = false;
-                function lockTopOnce() {
-                    if (settled) return;
-                    settled = true;
+                let userInteracted = false;
+                const stopLock = () => { userInteracted = true; };
+
+                pWin.addEventListener('touchstart', stopLock, { passive: true, once: true });
+                pWin.addEventListener('wheel', stopLock, { passive: true, once: true });
+
+                function scrollToTop() {
+                    if (userInteracted) return;
 
                     try {
                         const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
@@ -1945,6 +1949,13 @@ if raw_prompt:
                             ta.blur();
                         }
                     } catch (e) {}
+
+                    const anchor = doc.getElementById('fti-top-anchor');
+                    if (anchor) {
+                        try {
+                            anchor.scrollIntoView({ behavior: 'auto', block: 'start' });
+                        } catch (e) {}
+                    }
 
                     const targets = [
                         doc.scrollingElement,
@@ -1967,13 +1978,11 @@ if raw_prompt:
                     } catch (e) {}
                 }
 
-                requestAnimationFrame(function() {
-                    requestAnimationFrame(lockTopOnce);
-                });
-                setTimeout(lockTopOnce, 250);
+                // Streamlit 모바일 지연 오토스크롤을 덮어쓰기 위해 여러 시점에 상단 고정
+                [0, 100, 300, 600, 1000].forEach((ms) => setTimeout(scrollToTop, ms));
             })();
             </script>
-            """, height=4)
+            """, height=0)
 
     if len(st.session_state.messages) >= 4:
         st.markdown("---")
