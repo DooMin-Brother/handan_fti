@@ -1968,7 +1968,9 @@ if raw_prompt:
     if len(st.session_state.messages) >= 4:
         st.markdown("---")
 
-    render_chat_board(older_history_area, skip_latest_pair=True)
+   render_chat_board(older_history_area, skip_latest_pair=True)
+else:
+    render_chat_board(older_history_area, skip_latest_pair=False)
 
     safe_html(f"""
             <!-- force_top_lock_{time.time()} -->
