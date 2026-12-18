@@ -1889,7 +1889,6 @@ def render_file_badge(file_obj):
 latest_turn_area = st.container()
 older_history_area = st.container()
 
-st.write("DEBUG raw_prompt:", raw_prompt)
 if raw_prompt:
     allowed, limit_msg = check_and_increment_usage()
     if not allowed:
