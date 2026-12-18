@@ -221,6 +221,7 @@ def _sync_signup_to_sheet(payload: dict) -> None:
     if not webhook_url:
         webhook_url = os.getenv("AUTH_WEBHOOK_URL", "")
     if not webhook_url:
+        print("[Sheet Sync] AUTH_WEBHOOK_URL 비어 있음", flush=True)
         return
 
     try:
@@ -230,10 +231,9 @@ def _sync_signup_to_sheet(payload: dict) -> None:
             timeout=15,
             allow_redirects=True,
         )
-        if resp.status_code != 200:
-            print(f"[Sheet Sync Failed] status={resp.status_code}, body={resp.text[:200]}")
+        print(f"[Sheet Sync] status={resp.status_code}, body={resp.text[:300]}", flush=True)
     except Exception as e:
-        print(f"[Sheet Sync Error] {e}")
+        print(f"[Sheet Sync Error] {e}", flush=True)
 
 
 def _load_user_profile(user_id: str) -> dict | None:
