@@ -574,7 +574,7 @@ with st.sidebar:
 
     </script>
     """
-    safe_html(stt_html, height=180)
+    safe_html(stt_html, height=54)
 
 # ---------------------------------------------------------
 # [0] 구글 드라이브 연동 함수 (Service Account)
