@@ -284,7 +284,7 @@ section[data-testid="stSidebar"] h3 {
 </style>
 """, unsafe_allow_html=True)
 
-st.title("한단제어기술 인공지능 FA 도우미")
+st.title("한단제어기술 FA 인공지능 도우미")
 st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
 
 import time
