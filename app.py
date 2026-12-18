@@ -1927,66 +1927,42 @@ if raw_prompt:
                     st.session_state["last_spoken_signature"] = voice_signature
                     speak_answer_fast(answer_text)
 
-            safe_html("""
-            <script>
-            (function() {
-                const pWin = window.parent || window;
-                const doc = pWin.document;
-                if (!doc) return;
-
-                let userInteracted = false;
-                const stopLock = () => { userInteracted = true; };
-
-                pWin.addEventListener('touchstart', stopLock, { passive: true, once: true });
-                pWin.addEventListener('wheel', stopLock, { passive: true, once: true });
-
-                function scrollToTop() {
-                    if (userInteracted) return;
-
-                    try {
-                        const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
-                        if (ta && doc.activeElement === ta) {
-                            ta.blur();
-                        }
-                    } catch (e) {}
-
-                    const anchor = doc.getElementById('fti-top-anchor');
-                    if (anchor) {
-                        try {
-                            anchor.scrollIntoView({ behavior: 'auto', block: 'start' });
-                        } catch (e) {}
-                    }
-
-                    const targets = [
-                        doc.scrollingElement,
-                        doc.documentElement,
-                        doc.body,
-                        doc.querySelector('[data-testid="stMain"]'),
-                        doc.querySelector('[data-testid="stAppViewContainer"]')
-                    ].filter(Boolean);
-
-                    for (const el of targets) {
-                        try {
-                            if (el.scrollHeight > el.clientHeight + 2) {
-                                el.scrollTop = 0;
-                            }
-                        } catch (e) {}
-                    }
-
-                    try {
-                        pWin.scrollTo({ top: 0, behavior: 'auto' });
-                    } catch (e) {}
-                }
-
-                // Streamlit 모바일 지연 오토스크롤을 덮어쓰기 위해 여러 시점에 상단 고정
-                [0, 100, 300, 600, 1000].forEach((ms) => setTimeout(scrollToTop, ms));
-            })();
-            </script>
-            """, height=0)
-
     if len(st.session_state.messages) >= 4:
         st.markdown("---")
 
     render_chat_board(older_history_area, skip_latest_pair=True)
+
+    safe_html("""
+    <script>
+    (function() {
+        const pWin = window.parent || window;
+        const doc = pWin.document;
+        if (!doc) return;
+
+        function forceTop() {
+            try {
+                const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
+                if (ta && doc.activeElement === ta) ta.blur();
+            } catch (e) {}
+
+            const selectors = [
+                'section[data-testid="stMain"]',
+                '[data-testid="stAppViewContainer"]',
+                '[data-testid="stMainBlockContainer"]'
+            ];
+            selectors.forEach((sel) => {
+                const el = doc.querySelector(sel);
+                if (el) el.scrollTop = 0;
+            });
+            if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
+            doc.documentElement.scrollTop = 0;
+            doc.body.scrollTop = 0;
+            try { pWin.scrollTo(0, 0); } catch (e) {}
+        }
+
+        setTimeout(forceTop, 450);
+    })();
+    </script>
+    """, height=4)
 else:
     render_chat_board(older_history_area, skip_latest_pair=False)
