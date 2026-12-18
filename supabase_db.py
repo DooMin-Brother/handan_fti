@@ -224,9 +224,16 @@ def _sync_signup_to_sheet(payload: dict) -> None:
         return
 
     try:
-        requests.post(webhook_url, json=payload, timeout=5)
-    except Exception:
-        pass
+        resp = requests.post(
+            webhook_url,
+            json=payload,
+            timeout=15,
+            allow_redirects=True,
+        )
+        if resp.status_code != 200:
+            print(f"[Sheet Sync Failed] status={resp.status_code}, body={resp.text[:200]}")
+    except Exception as e:
+        print(f"[Sheet Sync Error] {e}")
 
 
 def _load_user_profile(user_id: str) -> dict | None:
