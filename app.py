@@ -284,8 +284,28 @@ section[data-testid="stSidebar"] h3 {
 </style>
 """, unsafe_allow_html=True)
 
-st.title("한단제어기술 FA 인공지능 도우미")
-st.caption("현장 제어·PLC·모션·서보 기술지원 (FTI)")
+st.markdown(
+    """
+    <div style="
+        background: #f4f7f6;
+        border-left: 5px solid #1e6b43;
+        border-radius: 8px;
+        padding: 16px 20px;
+        margin-bottom: 16px;
+    ">
+        <div style="font-size: 1.15rem; font-weight: 800; color: #1e6b43; letter-spacing: -0.02em; margin-bottom: 2px;">
+            한단제어기술
+        </div>
+        <div style="font-size: 2.0rem; font-weight: 900; color: #1d4e89; letter-spacing: -0.03em; line-height: 1.2;">
+            FA 인공지능 도우미
+        </div>
+        <div style="font-size: 0.92rem; font-weight: 500; color: #5b6b7c; margin-top: 6px;">
+            현장 제어·PLC·모션·서보 FA 도우미 (FTI)
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 import time
 
