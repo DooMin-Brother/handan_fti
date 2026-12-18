@@ -1916,6 +1916,34 @@ if raw_prompt:
                 answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
 
             _render_assistant_content(answer_text)
+
+            # 답변 출력 직후(DB 저장·음성 생성 전) 즉시 최상단으로 이동
+            safe_html(f"""
+            <!-- force_top_now_{time.time()} -->
+            <script>
+            (function() {{
+                const pWin = window.parent || window;
+                const doc = pWin.document;
+                if (!doc) return;
+                function goTop() {{
+                    try {{
+                        const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
+                        if (ta) ta.blur();
+                        doc.querySelectorAll('*').forEach((el) => {{
+                            if (el.scrollTop > 0) el.scrollTop = 0;
+                        }});
+                        if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
+                        doc.documentElement.scrollTop = 0;
+                        doc.body.scrollTop = 0;
+                        pWin.scrollTo(0, 0);
+                    }} catch (e) {{}}
+                }}
+                goTop();
+                setTimeout(goTop, 200);
+            }})();
+            </script>
+            """, height=4)
+
             st.session_state.messages.append({"role": "assistant", "content": answer_text})
             save_turn_to_supabase(file_label + corrected_input, answer_text)
 
