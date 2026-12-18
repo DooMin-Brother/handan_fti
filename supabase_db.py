@@ -534,13 +534,12 @@ def render_supabase_login_gate() -> bool:
     return False
 
 
-def check_and_increment_usage() -> tuple[bool, str]:
-    """질문 전 등급/만료일/체험 한도(가입일 기준 5일, 누적 30회) 검사 및 +1 증가"""
+def check_usage_allowed() -> tuple[bool, str]:
+    """질문 전 등급/만료일/체험 한도(가입일 기준 5일, 누적 30회) 검사만 수행"""
     user_id = st.session_state.get("sb_user_id")
     if not user_id:
         return False, "로그인이 필요합니다."
 
-    sb = get_supabase()
     profile = _load_user_profile(user_id)
     if not profile:
         return True, ""
@@ -552,7 +551,7 @@ def check_and_increment_usage() -> tuple[bool, str]:
     plan = profile.get("plan") or "일반회원"
     expire_date = profile.get("expire_date")
 
-    # 유료회원(연간개인, 연간기업, 관리자무료)이고 만료되지 않았으면 제한 없이 통과
+    # 유료회원(연간개인, 연간기업, 관리자무료)이고 만료되지 않았으면 통과
     if _is_paid_plan(plan, expire_date):
         st.session_state["sb_profile"] = profile
         return True, ""
@@ -565,7 +564,7 @@ def check_and_increment_usage() -> tuple[bool, str]:
             "유료회원 전환 문의: 031-478-4970 / handancity@handancity.co.kr"
         )
 
-    # 일반회원: 누적 30회 한도 검사 (daily_usage 컬럼을 누적 카운트로 사용)
+    # 일반회원: 누적 30회 한도 검사
     total_used = int(profile.get("daily_usage") or 0)
     if total_used >= TRIAL_TOTAL_QUOTA:
         return False, (
@@ -573,7 +572,24 @@ def check_and_increment_usage() -> tuple[bool, str]:
             "유료회원 전환 문의: 031-478-4970 / handancity@handancity.co.kr"
         )
 
-    new_usage = total_used + 1
+    st.session_state["sb_profile"] = profile
+    return True, ""
+
+
+def increment_usage() -> None:
+    """정상 답변 완료 후 일반회원 사용 횟수 +1 증가"""
+    user_id = st.session_state.get("sb_user_id")
+    profile = st.session_state.get("sb_profile")
+    if not user_id or not profile:
+        return
+
+    plan = profile.get("plan") or "일반회원"
+    expire_date = profile.get("expire_date")
+    if _is_paid_plan(plan, expire_date):
+        return
+
+    sb = get_supabase()
+    new_usage = int(profile.get("daily_usage") or 0) + 1
     today_str = str(date.today())
     sb.table("profiles").update({
         "daily_usage": new_usage,
@@ -583,7 +599,6 @@ def check_and_increment_usage() -> tuple[bool, str]:
     profile["daily_usage"] = new_usage
     profile["last_usage_date"] = today_str
     st.session_state["sb_profile"] = profile
-    return True, ""
 
 
 def save_turn_to_supabase(user_content: str, assistant_content: str) -> None:
