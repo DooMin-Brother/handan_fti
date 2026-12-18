@@ -281,31 +281,17 @@ section[data-testid="stSidebar"] h3 {
     font-size: 0.92rem;
     line-height: 1.55;
 }
+@media (max-width: 768px) {
+    [data-testid="stMainBlockContainer"] {
+        padding-top: 2.2rem !important;
+        padding-left: 0.8rem !important;
+        padding-right: 0.8rem !important;
+    }
+}
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown(
-    """
-    <div style="
-        background: #f4f7f6;
-        border-left: 5px solid #1e6b43;
-        border-radius: 8px;
-        padding: 16px 20px;
-        margin-bottom: 16px;
-    ">
-        <div style="font-size: 1.15rem; font-weight: 800; color: #1e6b43; letter-spacing: -0.02em; margin-bottom: 2px;">
-            한단제어기술
-        </div>
-        <div style="font-size: 2.0rem; font-weight: 900; color: #1d4e89; letter-spacing: -0.03em; line-height: 1.2;">
-            FA 인공지능 도우미
-        </div>
-        <div style="font-size: 0.92rem; font-weight: 500; color: #5b6b7c; margin-top: 6px;">
-            현장 제어·PLC·모션·서보 FA 도우미 (FTI)
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+banner_slot = st.empty()
 
 import time
 
@@ -1847,10 +1833,34 @@ safe_html(back_guard_html, height=0)
 # [3] 질문 입력, 최신 응답 최상단 표시 및 이전 내용 하단 배치
 # ---------------------------------------------------------
 raw_prompt = st.chat_input(
-    "질문을 입력하거나 파일(PDF/CSV/ST/이미지) 드래그 / 캡처 붙여넣기(Ctrl+V) / 음성(`) 질문하세요...",
+    "'파일(PDF/CSV/ST/이미지) 드래그 / 캡처 붙여넣기(Ctrl+V)' / 문자 질문, 음성 질문 가능합니다.",
     accept_file="multiple",
     file_type=["png", "jpg", "jpeg", "webp", "mp4", "mov", "webm", "mp3", "wav", "m4a", "pdf", "csv", "txt", "xml", "st"]
 )
+
+if not st.session_state.get("messages") and not raw_prompt:
+    banner_slot.markdown(
+        """
+        <div style="
+            background: #f4f7f6;
+            border-left: 5px solid #1e6b43;
+            border-radius: 8px;
+            padding: 16px 20px;
+            margin-bottom: 16px;
+        ">
+            <div style="font-size: 1.15rem; font-weight: 800; color: #1e6b43; letter-spacing: -0.02em; margin-bottom: 2px;">
+                한단제어기술
+            </div>
+            <div style="font-size: 2.0rem; font-weight: 900; color: #1d4e89; letter-spacing: -0.03em; line-height: 1.2;">
+                FA 인공지능 도우미
+            </div>
+            <div style="font-size: 0.92rem; font-weight: 500; color: #5b6b7c; margin-top: 6px;">
+                현장 제어·PLC·모션·서보 FA 도우미 (FTI)
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 def render_file_badge(file_obj):
     """첨부 파일 미리보기(이미지 썸네일 / 문서 카드)"""
@@ -1961,41 +1971,54 @@ if raw_prompt:
     render_chat_board(older_history_area, skip_latest_pair=True)
 
     safe_html(f"""
-    <!-- force_top_{time.time()} -->
-    <script>
-    (function() {{
-        const pWin = window.parent || window;
-        const doc = pWin.document;
-        if (!doc) return;
+            <!-- force_top_lock_{time.time()} -->
+            <script>
+            (function() {{
+                const pWin = window.parent || window;
+                const doc = pWin.document;
+                if (!doc) return;
 
-        let touched = false;
-        const cancel = () => {{ touched = true; }};
-        pWin.addEventListener('touchstart', cancel, {{ passive: true, once: true }});
-        pWin.addEventListener('wheel', cancel, {{ passive: true, once: true }});
+                if (pWin._ftiTopLockTimer) {{
+                    clearInterval(pWin._ftiTopLockTimer);
+                }}
 
-        function forceTop() {{
-            if (touched) return;
-            try {{
-                const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
-                if (ta) ta.blur();
-            }} catch (e) {{}}
+                let userTouched = false;
+                const releaseLock = () => {{
+                    userTouched = true;
+                    if (pWin._ftiTopLockTimer) {{
+                        clearInterval(pWin._ftiTopLockTimer);
+                        pWin._ftiTopLockTimer = null;
+                    }}
+                }};
 
-            // 스크롤이 내려가 있는 모든 컨테이너를 최상단(0)으로 이동
-            try {{
-                doc.querySelectorAll('*').forEach((el) => {{
-                    if (el.scrollTop > 0) el.scrollTop = 0;
-                }});
-            }} catch (e) {{}}
+                pWin.addEventListener('touchstart', releaseLock, {{ passive: true, once: true }});
+                pWin.addEventListener('wheel', releaseLock, {{ passive: true, once: true }});
 
-            if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
-            doc.documentElement.scrollTop = 0;
-            doc.body.scrollTop = 0;
-            try {{ pWin.scrollTo(0, 0); }} catch (e) {{}}
-        }}
+                function goTop() {{
+                    if (userTouched) return;
+                    try {{
+                        const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
+                        if (ta && doc.activeElement === ta) ta.blur();
+                        doc.querySelectorAll('*').forEach((el) => {{
+                            if (el.scrollTop > 0) el.scrollTop = 0;
+                        }});
+                        if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
+                        doc.documentElement.scrollTop = 0;
+                        doc.body.scrollTop = 0;
+                        pWin.scrollTo(0, 0);
+                    }} catch (e) {{}}
+                }}
 
-        setTimeout(forceTop, 250);
-        setTimeout(forceTop, 700);
-        setTimeout(forceTop, 1200);
-    }})();
-    </script>
-    """, height=4)
+                goTop();
+                const start = Date.now();
+                pWin._ftiTopLockTimer = setInterval(() => {{
+                    if (userTouched || Date.now() - start > 6000) {{
+                        clearInterval(pWin._ftiTopLockTimer);
+                        pWin._ftiTopLockTimer = null;
+                        return;
+                    }}
+                    goTop();
+                }}, 150);
+            }})();
+            </script>
+            """, height=4)
