@@ -1968,9 +1968,6 @@ if raw_prompt:
     if len(st.session_state.messages) >= 4:
         st.markdown("---")
 
-   if len(st.session_state.messages) >= 4:
-        st.markdown("---")
-
     render_chat_board(older_history_area, skip_latest_pair=True)
 else:
     render_chat_board(older_history_area, skip_latest_pair=False)
