@@ -610,22 +610,28 @@ def increment_usage() -> None:
 
 def save_turn_to_supabase(user_content: str, assistant_content: str) -> None:
     """현재 질문과 답변을 Supabase(chat_sessions, chat_messages)에 영구 저장"""
+    from datetime import datetime, timezone
+
     user_id = st.session_state.get("sb_user_id")
     if not user_id:
         return
 
     sb = get_supabase()
     session_id = st.session_state.get("current_session_id")
+    now_iso = datetime.now(timezone.utc).isoformat()
 
     if not session_id:
         title = (user_content or "새 대화").replace("\n", " ").strip()[:32]
         res = sb.table("chat_sessions").insert({
             "user_id": user_id,
             "title": title,
+            "updated_at": now_iso,
         }).execute()
         if res.data:
             session_id = res.data[0]["id"]
             st.session_state["current_session_id"] = session_id
+    else:
+        sb.table("chat_sessions").update({"updated_at": now_iso}).eq("id", session_id).execute()
 
     if session_id:
         sb.table("chat_messages").insert([
@@ -642,6 +648,40 @@ def render_chat_history_sidebar() -> None:
 
     _apply_role_based_ui()
     _render_cookie_sync()
+
+    # 최초 접속 / 새로고침 / 다른 기기(모바일) 로그인 시 가장 최근 대화 자동 복원
+    if not st.session_state.get("_history_loaded"):
+        st.session_state["_history_loaded"] = True
+        if not st.session_state.get("messages"):
+            try:
+                sb_init = get_supabase()
+                latest = (
+                    sb_init.table("chat_sessions")
+                    .select("id")
+                    .eq("user_id", user_id)
+                    .order("updated_at", desc=True)
+                    .limit(1)
+                    .execute()
+                    .data
+                    or []
+                )
+                if latest:
+                    latest_id = latest[0]["id"]
+                    msgs = (
+                        sb_init.table("chat_messages")
+                        .select("role, content")
+                        .eq("session_id", latest_id)
+                        .order("created_at", desc=False)
+                        .execute()
+                        .data
+                        or []
+                    )
+                    if msgs:
+                        st.session_state["current_session_id"] = latest_id
+                        st.session_state["messages"] = msgs
+                        st.rerun()
+            except Exception:
+                pass
 
     profile = st.session_state.get("sb_profile") or {}
     plan = profile.get("plan") or "일반회원"
@@ -670,7 +710,7 @@ def render_chat_history_sidebar() -> None:
                 st.rerun()
         with col2:
             if st.button("🚪 로그아웃", use_container_width=True, key="btn_sb_logout"):
-                for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages"):
+                for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages", "_history_loaded"):
                     st.session_state.pop(k, None)
                 st.session_state["cookie_clear"] = True
                 st.rerun()
@@ -679,9 +719,9 @@ def render_chat_history_sidebar() -> None:
         try:
             sessions = (
                 sb.table("chat_sessions")
-                .select("id, title, created_at")
+                .select("id, title, updated_at")
                 .eq("user_id", user_id)
-                .order("created_at", desc=True)
+                .order("updated_at", desc=True)
                 .limit(15)
                 .execute()
                 .data
