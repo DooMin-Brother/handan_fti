@@ -680,8 +680,8 @@ def render_chat_history_sidebar() -> None:
                         st.session_state["current_session_id"] = latest_id
                         st.session_state["messages"] = msgs
                         st.rerun()
-            except Exception:
-                pass
+            except Exception as e:
+                st.error(f"자동 복원 오류: {e}")
 
     profile = st.session_state.get("sb_profile") or {}
     plan = profile.get("plan") or "일반회원"
