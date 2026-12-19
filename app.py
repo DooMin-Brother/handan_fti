@@ -332,7 +332,7 @@ with st.sidebar:
         )
     
     stt_html = """
-    <div style="box-sizing: border-box; background-color: transparent; padding: 2px 0; font-family: 'Malgun Gothic', monospace;">
+    <div style="display: none;">
         <div id="status-banner" style="display: none;"></div>
         <div id="live-transcript" style="display: none;"></div>
         <button id="voice-toggle-btn" type="button" onclick="toggleVoice()"
