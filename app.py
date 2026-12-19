@@ -2050,3 +2050,93 @@ else:
         }})();
         </script>
         """, height=4)
+
+# 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 ` 단축키 연동)
+safe_html("""
+<script>
+(function() {
+    const pWin = window.parent || window;
+    const doc = pWin.document;
+    if (!doc) return;
+
+    function triggerBackquote() {
+        const evOpts = {
+            key: '`',
+            code: 'Backquote',
+            keyCode: 192,
+            which: 192,
+            bubbles: true,
+            cancelable: true
+        };
+        doc.dispatchEvent(new KeyboardEvent('keydown', evOpts));
+        pWin.dispatchEvent(new KeyboardEvent('keydown', evOpts));
+        // 사이드바 iframe 내부 리스너까지 함께 전달
+        doc.querySelectorAll('iframe').forEach((ifr) => {
+            try {
+                if (ifr.contentDocument) {
+                    ifr.contentDocument.dispatchEvent(new KeyboardEvent('keydown', evOpts));
+                }
+                if (ifr.contentWindow) {
+                    ifr.contentWindow.dispatchEvent(new KeyboardEvent('keydown', evOpts));
+                }
+            } catch (e) {}
+        });
+    }
+
+    function injectMicButton() {
+        const submitBtn = doc.querySelector('button[data-testid="stChatInputSubmitButton"]');
+        if (!submitBtn || !submitBtn.parentNode) return;
+        if (doc.getElementById('fti-inline-mic-btn')) return;
+
+        const parent = submitBtn.parentNode;
+        parent.style.display = 'flex';
+        parent.style.alignItems = 'center';
+        parent.style.gap = '6px';
+
+        const micBtn = doc.createElement('button');
+        micBtn.id = 'fti-inline-mic-btn';
+        micBtn.type = 'button';
+        micBtn.title = '음성 입력 (1회: 시작 / 2회: 전송)';
+        micBtn.style.cssText = `
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            padding: 6px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: #222;
+            transition: background 0.15s, color 0.15s;
+        `;
+        micBtn.innerHTML = `
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="2" width="6" height="11" rx="3"></rect>
+                <path d="M5 10v1a7 7 0 0 0 14 0v-1"></path>
+                <line x1="12" y1="18" x2="12" y2="22"></line>
+                <line x1="9" y1="22" x2="15" y2="22"></line>
+            </svg>
+        `;
+
+        let isRecording = false;
+        micBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            isRecording = !isRecording;
+            micBtn.style.color = isRecording ? '#e53935' : '#222';
+            micBtn.style.background = isRecording ? 'rgba(229, 57, 53, 0.12)' : 'transparent';
+            triggerBackquote();
+        });
+
+        parent.insertBefore(micBtn, submitBtn);
+    }
+
+    injectMicButton();
+    if (!pWin._ftiMicObserver) {
+        pWin._ftiMicObserver = new MutationObserver(injectMicButton);
+        pWin._ftiMicObserver.observe(doc.body, { childList: true, subtree: true });
+    }
+})();
+</script>
+""", height=0)
