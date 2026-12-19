@@ -1979,6 +1979,8 @@ if raw_prompt:
             </script>
             """, height=4)
 
+            _render_assistant_content(answer_text)  # ← 위에서 잘라낸 1줄을 여기로 이동
+
             st.session_state.messages.append({"role": "assistant", "content": answer_text})
             save_turn_to_supabase(file_label + corrected_input, answer_text)
             if answer_text and not answer_text.startswith("⚠️"):
@@ -1998,3 +2000,23 @@ if raw_prompt:
     render_chat_board(older_history_area, skip_latest_pair=True)
 else:
     render_chat_board(older_history_area, skip_latest_pair=False)
+    if st.session_state.pop("_scroll_top_once", False):
+        safe_html(f"""
+        <!-- restore_top_{time.time()} -->
+        <script>
+        (function() {{
+            const pWin = window.parent || window;
+            const doc = pWin.document;
+            const goTop = () => {{
+                doc.querySelectorAll('*').forEach((el) => {{
+                    if (el.scrollTop > 0) el.scrollTop = 0;
+                }});
+                if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
+                pWin.scrollTo(0, 0);
+            }};
+            goTop();
+            setTimeout(goTop, 150);
+            setTimeout(goTop, 400);
+        }})();
+        </script>
+        """, height=0)
