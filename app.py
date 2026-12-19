@@ -2007,16 +2007,46 @@ else:
         (function() {{
             const pWin = window.parent || window;
             const doc = pWin.document;
-            const goTop = () => {{
-                doc.querySelectorAll('*').forEach((el) => {{
-                    if (el.scrollTop > 0) el.scrollTop = 0;
-                }});
-                if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
-                pWin.scrollTo(0, 0);
+            if (!doc) return;
+
+            if (pWin._ftiRestoreTimer) clearInterval(pWin._ftiRestoreTimer);
+
+            let touched = false;
+            const release = () => {{
+                touched = true;
+                if (pWin._ftiRestoreTimer) {{
+                    clearInterval(pWin._ftiRestoreTimer);
+                    pWin._ftiRestoreTimer = null;
+                }}
             }};
+            pWin.addEventListener('touchstart', release, {{ passive: true, once: true }});
+            pWin.addEventListener('wheel', release, {{ passive: true, once: true }});
+
+            const goTop = () => {{
+                if (touched) return;
+                try {{
+                    const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
+                    if (ta && doc.activeElement === ta) ta.blur();
+                    doc.querySelectorAll('*').forEach((el) => {{
+                        if (el.scrollTop > 0) el.scrollTop = 0;
+                    }});
+                    if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
+                    doc.documentElement.scrollTop = 0;
+                    doc.body.scrollTop = 0;
+                    pWin.scrollTo(0, 0);
+                }} catch (e) {{}}
+            }};
+
             goTop();
-            setTimeout(goTop, 150);
-            setTimeout(goTop, 400);
+            const start = Date.now();
+            pWin._ftiRestoreTimer = setInterval(() => {{
+                if (touched || Date.now() - start > 3000) {{
+                    clearInterval(pWin._ftiRestoreTimer);
+                    pWin._ftiRestoreTimer = null;
+                    return;
+                }}
+                goTop();
+            }}, 150);
         }})();
         </script>
-        """, height=0)
+        """, height=4)
