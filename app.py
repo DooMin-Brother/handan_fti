@@ -2057,6 +2057,7 @@ else:
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 ` 단축키 연동)
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 voice-toggle-btn 직접 호출)
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (_ftiBackquoteHandler 직접 호출)
+# 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (v4: 리런 시 자동 복구)
 safe_html("""
 <script>
 (function() {
@@ -2065,7 +2066,6 @@ safe_html("""
     if (!doc) return;
 
     function fireVoiceToggle() {
-        // PC ` 키와 100% 동일한 핸들러를 직접 1회 호출
         if (typeof pWin._ftiBackquoteHandler === 'function') {
             pWin._ftiBackquoteHandler({
                 key: '`',
@@ -2085,9 +2085,8 @@ safe_html("""
         const submitBtn = doc.querySelector('button[data-testid="stChatInputSubmitButton"]');
         if (!submitBtn || !submitBtn.parentNode) return;
 
-        // 기존 버튼이 있으면 제거 후 최신 핸들러로 재등록
         const oldBtn = doc.getElementById('fti-inline-mic-btn');
-        if (oldBtn && oldBtn.dataset.ver === 'v3') return;
+        if (oldBtn && oldBtn.dataset.ver === 'v4') return;
         if (oldBtn) oldBtn.remove();
 
         const parent = submitBtn.parentNode;
@@ -2097,7 +2096,7 @@ safe_html("""
 
         const micBtn = doc.createElement('button');
         micBtn.id = 'fti-inline-mic-btn';
-        micBtn.dataset.ver = 'v3';
+        micBtn.dataset.ver = 'v4';
         micBtn.type = 'button';
         micBtn.title = '음성 입력 (1회: 시작 / 2회: 전송)';
         micBtn.style.cssText = `
@@ -2125,8 +2124,7 @@ safe_html("""
         micBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            const ok = fireVoiceToggle();
-            if (ok) {
+            if (fireVoiceToggle()) {
                 pWin._ftiMicActive = !pWin._ftiMicActive;
                 micBtn.style.color = pWin._ftiMicActive ? '#e53935' : '#222';
                 micBtn.style.background = pWin._ftiMicActive ? 'rgba(229, 57, 53, 0.14)' : 'transparent';
@@ -2136,11 +2134,18 @@ safe_html("""
         parent.insertBefore(micBtn, submitBtn);
     }
 
-    injectMicButton();
-    if (!pWin._ftiMicObserverV3) {
-        pWin._ftiMicObserverV3 = new MutationObserver(injectMicButton);
-        pWin._ftiMicObserverV3.observe(doc.body, { childList: true, subtree: true });
+    // 기존 감시자 정리 후 새로 등록
+    if (pWin._ftiMicObserverV4) {
+        try { pWin._ftiMicObserverV4.disconnect(); } catch (e) {}
     }
+    if (pWin._ftiMicTimerV4) {
+        clearInterval(pWin._ftiMicTimerV4);
+    }
+
+    injectMicButton();
+    pWin._ftiMicObserverV4 = new MutationObserver(injectMicButton);
+    pWin._ftiMicObserverV4.observe(doc.body, { childList: true, subtree: true });
+    pWin._ftiMicTimerV4 = setInterval(injectMicButton, 500);
 })();
 </script>
 """, height=0)
