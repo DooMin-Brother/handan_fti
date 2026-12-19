@@ -433,11 +433,17 @@ with st.sidebar:
             liveTranscript.innerText = accumulatedText || '말씀해 주세요...';
         };
 
-        recognition.onerror = function(event) {
-            console.error("Speech recognition error", event.error);
-            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-                statusBanner.style.color = '#ffa94d';
-                statusBanner.innerText = "⚠️ 마이크 권한이 필요합니다. (폰 키보드 마이크 또는 + 첨부 가능)";
+        recognition.onresult = function(event) {
+            let latestText = '';
+            if (event.results && event.results.length > 0) {
+                const lastRes = event.results[event.results.length - 1];
+                if (lastRes && lastRes[0] && lastRes[0].transcript) {
+                    latestText = lastRes[0].transcript.trim();
+                }
+            }
+            if (latestText) {
+                accumulatedText = latestText;
+                liveTranscript.innerText = accumulatedText;
             }
         };
 
