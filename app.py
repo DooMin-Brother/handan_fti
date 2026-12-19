@@ -1834,7 +1834,7 @@ safe_html(back_guard_html, height=0)
 # [3] 질문 입력, 최신 응답 최상단 표시 및 이전 내용 하단 배치
 # ---------------------------------------------------------
 raw_prompt = st.chat_input(
-    "'파일 드래그, 캡처 붙여넣기(Ctrl+V)', 문자 및 음성 질문 가능합니다.",
+    "'파일 드래그, 캡처 붙여넣기', 문자 및 음성 질문 가능합니다.",
     accept_file="multiple",
     file_type=["png", "jpg", "jpeg", "webp", "mp4", "mov", "webm", "mp3", "wav", "m4a", "pdf", "csv", "txt", "xml", "st"]
 )
