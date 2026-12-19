@@ -2050,6 +2050,7 @@ else:
 
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 ` 단축키 연동)
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 voice-toggle-btn 직접 호출)
+# 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (_ftiBackquoteHandler 직접 호출)
 safe_html("""
 <script>
 (function() {
@@ -2057,29 +2058,31 @@ safe_html("""
     const doc = pWin.document;
     if (!doc) return;
 
-    function getHiddenVoiceBtn() {
-        const iframes = doc.querySelectorAll('iframe');
-        for (let i = 0; i < iframes.length; i++) {
-            try {
-                const btn = iframes[i].contentDocument && iframes[i].contentDocument.getElementById('voice-toggle-btn');
-                if (btn) return btn;
-            } catch (e) {}
+    function fireVoiceToggle() {
+        // PC ` 키와 100% 동일한 핸들러를 직접 1회 호출
+        if (typeof pWin._ftiBackquoteHandler === 'function') {
+            pWin._ftiBackquoteHandler({
+                key: '`',
+                code: 'Backquote',
+                keyCode: 192,
+                which: 192,
+                target: doc.body,
+                preventDefault: function() {},
+                stopPropagation: function() {}
+            });
+            return true;
         }
-        return null;
-    }
-
-    function syncMicStyle(micBtn) {
-        const hiddenBtn = getHiddenVoiceBtn();
-        if (!hiddenBtn || !micBtn) return;
-        const active = (hiddenBtn.innerText || '').includes('중지');
-        micBtn.style.color = active ? '#e53935' : '#222';
-        micBtn.style.background = active ? 'rgba(229, 57, 53, 0.12)' : 'transparent';
+        return false;
     }
 
     function injectMicButton() {
         const submitBtn = doc.querySelector('button[data-testid="stChatInputSubmitButton"]');
         if (!submitBtn || !submitBtn.parentNode) return;
-        if (doc.getElementById('fti-inline-mic-btn')) return;
+
+        // 기존 버튼이 있으면 제거 후 최신 핸들러로 재등록
+        const oldBtn = doc.getElementById('fti-inline-mic-btn');
+        if (oldBtn && oldBtn.dataset.ver === 'v3') return;
+        if (oldBtn) oldBtn.remove();
 
         const parent = submitBtn.parentNode;
         parent.style.display = 'flex';
@@ -2088,6 +2091,7 @@ safe_html("""
 
         const micBtn = doc.createElement('button');
         micBtn.id = 'fti-inline-mic-btn';
+        micBtn.dataset.ver = 'v3';
         micBtn.type = 'button';
         micBtn.title = '음성 입력 (1회: 시작 / 2회: 전송)';
         micBtn.style.cssText = `
@@ -2115,10 +2119,11 @@ safe_html("""
         micBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            const hiddenBtn = getHiddenVoiceBtn();
-            if (hiddenBtn) {
-                hiddenBtn.click();
-                setTimeout(() => syncMicStyle(micBtn), 150);
+            const ok = fireVoiceToggle();
+            if (ok) {
+                pWin._ftiMicActive = !pWin._ftiMicActive;
+                micBtn.style.color = pWin._ftiMicActive ? '#e53935' : '#222';
+                micBtn.style.background = pWin._ftiMicActive ? 'rgba(229, 57, 53, 0.14)' : 'transparent';
             }
         });
 
@@ -2126,15 +2131,9 @@ safe_html("""
     }
 
     injectMicButton();
-    if (!pWin._ftiMicObserver) {
-        pWin._ftiMicObserver = new MutationObserver(injectMicButton);
-        pWin._ftiMicObserver.observe(doc.body, { childList: true, subtree: true });
-    }
-    if (!pWin._ftiMicSyncTimer) {
-        pWin._ftiMicSyncTimer = setInterval(() => {
-            const micBtn = doc.getElementById('fti-inline-mic-btn');
-            if (micBtn) syncMicStyle(micBtn);
-        }, 300);
+    if (!pWin._ftiMicObserverV3) {
+        pWin._ftiMicObserverV3 = new MutationObserver(injectMicButton);
+        pWin._ftiMicObserverV3.observe(doc.body, { childList: true, subtree: true });
     }
 })();
 </script>
