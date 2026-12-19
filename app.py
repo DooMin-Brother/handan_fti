@@ -1353,11 +1353,6 @@ with st.sidebar:
 
         if (fileInput) {
             const dt = new DataTransfer();
-            if (fileInput.files) {
-                for (let i = 0; i < fileInput.files.length; i++) {
-                    dt.items.add(fileInput.files[i]);
-                }
-            }
             dt.items.add(file);
             fileInput.files = dt.files;
             fileInput.dispatchEvent(new Event('change', { bubbles: true }));
