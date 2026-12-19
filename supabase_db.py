@@ -649,39 +649,37 @@ def render_chat_history_sidebar() -> None:
     _apply_role_based_ui()
     _render_cookie_sync()
 
-    # 최초 접속 / 새로고침 / 다른 기기(모바일) 로그인 시 가장 최근 대화 자동 복원
-    if not st.session_state.get("_history_loaded"):
-        st.session_state["_history_loaded"] = True
-        if not st.session_state.get("messages"):
-            try:
-                sb_init = get_supabase()
-                latest = (
-                    sb_init.table("chat_sessions")
-                    .select("id")
-                    .eq("user_id", user_id)
-                    .order("updated_at", desc=True)
-                    .limit(1)
+    # '새 대화'를 직접 누른 게 아닌데 화면이 비어 있으면 무조건 최신 대화 자동 복원
+    if not st.session_state.get("messages") and not st.session_state.get("_manual_new_chat"):
+        try:
+            sb_init = get_supabase()
+            latest = (
+                sb_init.table("chat_sessions")
+                .select("id")
+                .eq("user_id", user_id)
+                .order("updated_at", desc=True)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if latest:
+                latest_id = latest[0]["id"]
+                msgs = (
+                    sb_init.table("chat_messages")
+                    .select("role, content")
+                    .eq("session_id", latest_id)
+                    .order("created_at", desc=False)
                     .execute()
                     .data
                     or []
                 )
-                if latest:
-                    latest_id = latest[0]["id"]
-                    msgs = (
-                        sb_init.table("chat_messages")
-                        .select("role, content")
-                        .eq("session_id", latest_id)
-                        .order("created_at", desc=False)
-                        .execute()
-                        .data
-                        or []
-                    )
-                    if msgs:
-                        st.session_state["current_session_id"] = latest_id
-                        st.session_state["messages"] = msgs
-                        st.rerun()
-            except Exception as e:
-                st.error(f"자동 복원 오류: {e}")
+                if msgs:
+                    st.session_state["current_session_id"] = latest_id
+                    st.session_state["messages"] = msgs
+                    st.rerun()
+        except Exception as e:
+            st.error(f"자동 복원 오류: {e}")
 
     profile = st.session_state.get("sb_profile") or {}
     plan = profile.get("plan") or "일반회원"
@@ -707,10 +705,11 @@ def render_chat_history_sidebar() -> None:
             if st.button("➕ 새 대화", use_container_width=True, key="btn_new_chat"):
                 st.session_state["current_session_id"] = None
                 st.session_state["messages"] = []
+                st.session_state["_manual_new_chat"] = True
                 st.rerun()
         with col2:
             if st.button("🚪 로그아웃", use_container_width=True, key="btn_sb_logout"):
-                for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages", "_history_loaded"):
+                for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages", "_manual_new_chat"):
                     st.session_state.pop(k, None)
                 st.session_state["cookie_clear"] = True
                 st.rerun()
@@ -748,4 +747,5 @@ def render_chat_history_sidebar() -> None:
                     )
                     st.session_state["current_session_id"] = s["id"]
                     st.session_state["messages"] = msgs
+                    st.session_state["_manual_new_chat"] = False
                     st.rerun()
