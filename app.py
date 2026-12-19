@@ -1027,8 +1027,7 @@ for _p in all_pdfs:
 
 with st.sidebar:
     st.markdown("---")
-    source_badge = "☁️ Google Drive" if drive_mode else "💻 로컬"
-    st.markdown(f"### 📚 원문 PDF 매뉴얼 ({len(all_pdfs)}개 인식 · {source_badge})")
+    st.markdown("### 📚 원문 PDF 매뉴얼")
 
     if drive_error:
         st.warning(f"드라이브 연동 오류: {drive_error}")
