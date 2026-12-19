@@ -2049,6 +2049,7 @@ else:
         """, height=4)
 
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 ` 단축키 연동)
+# 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 voice-toggle-btn 직접 호출)
 safe_html("""
 <script>
 (function() {
@@ -2056,28 +2057,23 @@ safe_html("""
     const doc = pWin.document;
     if (!doc) return;
 
-    function triggerBackquote() {
-        const evOpts = {
-            key: '`',
-            code: 'Backquote',
-            keyCode: 192,
-            which: 192,
-            bubbles: true,
-            cancelable: true
-        };
-        doc.dispatchEvent(new KeyboardEvent('keydown', evOpts));
-        pWin.dispatchEvent(new KeyboardEvent('keydown', evOpts));
-        // 사이드바 iframe 내부 리스너까지 함께 전달
-        doc.querySelectorAll('iframe').forEach((ifr) => {
+    function getHiddenVoiceBtn() {
+        const iframes = doc.querySelectorAll('iframe');
+        for (let i = 0; i < iframes.length; i++) {
             try {
-                if (ifr.contentDocument) {
-                    ifr.contentDocument.dispatchEvent(new KeyboardEvent('keydown', evOpts));
-                }
-                if (ifr.contentWindow) {
-                    ifr.contentWindow.dispatchEvent(new KeyboardEvent('keydown', evOpts));
-                }
+                const btn = iframes[i].contentDocument && iframes[i].contentDocument.getElementById('voice-toggle-btn');
+                if (btn) return btn;
             } catch (e) {}
-        });
+        }
+        return null;
+    }
+
+    function syncMicStyle(micBtn) {
+        const hiddenBtn = getHiddenVoiceBtn();
+        if (!hiddenBtn || !micBtn) return;
+        const active = (hiddenBtn.innerText || '').includes('중지');
+        micBtn.style.color = active ? '#e53935' : '#222';
+        micBtn.style.background = active ? 'rgba(229, 57, 53, 0.12)' : 'transparent';
     }
 
     function injectMicButton() {
@@ -2116,14 +2112,14 @@ safe_html("""
             </svg>
         `;
 
-        let isRecording = false;
         micBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            isRecording = !isRecording;
-            micBtn.style.color = isRecording ? '#e53935' : '#222';
-            micBtn.style.background = isRecording ? 'rgba(229, 57, 53, 0.12)' : 'transparent';
-            triggerBackquote();
+            const hiddenBtn = getHiddenVoiceBtn();
+            if (hiddenBtn) {
+                hiddenBtn.click();
+                setTimeout(() => syncMicStyle(micBtn), 150);
+            }
         });
 
         parent.insertBefore(micBtn, submitBtn);
@@ -2133,6 +2129,12 @@ safe_html("""
     if (!pWin._ftiMicObserver) {
         pWin._ftiMicObserver = new MutationObserver(injectMicButton);
         pWin._ftiMicObserver.observe(doc.body, { childList: true, subtree: true });
+    }
+    if (!pWin._ftiMicSyncTimer) {
+        pWin._ftiMicSyncTimer = setInterval(() => {
+            const micBtn = doc.getElementById('fti-inline-mic-btn');
+            if (micBtn) syncMicStyle(micBtn);
+        }, 300);
     }
 })();
 </script>
