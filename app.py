@@ -1334,21 +1334,24 @@ with st.sidebar:
         for (let i = 0; i < bstr.length; i++) u8arr[i] = bstr.charCodeAt(i);
 
         const file = new File([u8arr], `plc_screen_${Date.now()}.jpg`, { type: 'image/jpeg' });
-        const dropzone = pDoc.querySelector('[data-testid="stFileUploaderDropzone"]');
-        const fileInput = pDoc.querySelector('[data-testid="stFileUploaderDropzoneInput"]');
+        const dropzone =
+            pDoc.querySelector('[data-testid="stFileUploaderDropzone"]') ||
+            pDoc.querySelector('[data-testid="stChatInput"]');
+
+        let fileInput =
+            pDoc.querySelector('[data-testid="stChatInput"] input[type="file"]') ||
+            pDoc.querySelector('[data-testid="stFileUploaderDropzoneInput"]');
+
+        if (!fileInput) {
+            const allInputs = pDoc.querySelectorAll('input[type="file"]');
+            if (allInputs.length > 0) {
+                fileInput = allInputs[allInputs.length - 1];
+            }
+        }
+
         const timeStr = new Date().toLocaleTimeString('ko-KR');
 
-        if (dropzone) {
-            const dt = new DataTransfer();
-            dt.items.add(file);
-            const dropEvent = new DragEvent('drop', {
-                bubbles: true,
-                cancelable: true,
-                dataTransfer: dt
-            });
-            dropzone.dispatchEvent(dropEvent);
-            statusEl.textContent = `✅ 누적 첨부 완료 (${timeStr})`;
-        } else if (fileInput) {
+        if (fileInput) {
             const dt = new DataTransfer();
             if (fileInput.files) {
                 for (let i = 0; i < fileInput.files.length; i++) {
@@ -1358,6 +1361,16 @@ with st.sidebar:
             dt.items.add(file);
             fileInput.files = dt.files;
             fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+            statusEl.textContent = `✅ 누적 첨부 완료 (${timeStr})`;
+        } else if (dropzone) {
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            const dropEvent = new DragEvent('drop', {
+                bubbles: true,
+                cancelable: true,
+                dataTransfer: dt
+            });
+            dropzone.dispatchEvent(dropEvent);
             statusEl.textContent = `✅ 누적 첨부 완료 (${timeStr})`;
         } else {
             statusEl.textContent = "⚠️ 파일 업로더를 찾지 못했습니다.";
