@@ -7,6 +7,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from supabase import create_client, Client
+import datetime
 
 TRIAL_DAYS_LIMIT = 5        # 일반회원 무료 체험 기간 (5일)
 TRIAL_TOTAL_QUOTA = 30      # 일반회원 무료 체험 총 질문 한도 (30회)
@@ -395,6 +396,14 @@ def render_supabase_login_gate() -> bool:
                 if not user:
                     st.error("로그인에 실패했습니다.")
                     return False
+                if auth_res.session:
+                    cm = st.session_state.get("_cookie_manager")
+                    if cm:
+                        cm.set(
+                            "handan_refresh_token",
+                            auth_res.session.refresh_token,
+                            expires_at=datetime.datetime.now() + datetime.timedelta(days=30),
+                        )
 
                 raw_profile = _load_user_profile(user.id)
                 profile = _sync_profile_with_domain(user.id, email, raw_profile)

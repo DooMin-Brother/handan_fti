@@ -10,6 +10,8 @@ import urllib.error
 import fitz  # PyMuPDF
 import streamlit as st
 import streamlit.components.v1 as components
+import extra_streamlit_components as stx
+import datetime
 from streamlit.components.v1 import html as st_html
 from auth_otp import render_login_gate
 from tts_engine import speak_answer_fast
@@ -147,6 +149,26 @@ st.set_page_config(
     page_icon=pc_page_icon,
     layout="wide",
 )
+
+# 쿠키 매니저 초기화 (여기에 넣으시면 됩니다)
+cookie_manager = stx.CookieManager()
+st.session_state["_cookie_manager"] = cookie_manager
+
+# 👇 만약 위쪽에서 이미 supabase를 정의했다면 자동 로그인 코드도 여기에 바로 넣으세요.
+if "user" not in st.session_state:
+    saved_refresh_token = cookie_manager.get("handan_refresh_token")
+    if saved_refresh_token:
+        try:
+            res = supabase.auth.refresh_session(saved_refresh_token)
+            if res and res.user:
+                st.session_state["user"] = res.user
+                cookie_manager.set(
+                    "handan_refresh_token",
+                    res.session.refresh_token,
+                    expires_at=datetime.datetime.now() + datetime.timedelta(days=30),
+                )
+        except Exception:
+            pass
 
 mobile_icon_url = _img_to_data_url("icon_mobile.png", "image/png") or _svg_to_data_url(_fti_icon_svg)
 pc_icon_url = _img_to_data_url("icon_pc.png", "image/png") or _svg_to_data_url(_fti_icon_svg)
