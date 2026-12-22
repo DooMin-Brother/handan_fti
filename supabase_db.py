@@ -1,8 +1,10 @@
+from __future__ import annotations
+
 import os
 import re
 import time
 import urllib.parse
-from datetime import date
+from datetime import date, datetime, timezone
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
@@ -98,7 +100,7 @@ def _apply_role_based_ui() -> None:
 
 
 def _persist_token_everywhere(refresh_token: str, ts_val: str | int | None = None) -> None:
-    """URL 파라미터 + 브라우저 localStorage + 상위 프레임 URL에 인증 토큰 기록 (화면 재호출 없음)"""
+    """URL 파라미터 + 브라우저 localStorage + 상위 프레임 URL에 인증 토큰 기록"""
     if not refresh_token:
         return
     ts_str = str(ts_val) if ts_val else str(int(time.time()))
@@ -116,7 +118,7 @@ def _clear_token_everywhere() -> None:
 
 
 def _inject_storage_sync_js() -> None:
-    """화면 하단에 높이 0짜리 스크립트만 조용히 심어 localStorage에 동기화 (rerun 유발 안 함)"""
+    """화면 하단에 높이 0짜리 스크립트만 조용히 심어 localStorage에 동기화"""
     val_to_write = st.session_state.pop("_pending_ls_write", None)
     should_clear = st.session_state.pop("_pending_ls_clear", False)
 
@@ -152,7 +154,7 @@ def _inject_storage_sync_js() -> None:
 
 
 def _inject_auto_restore_from_ls_js() -> None:
-    """새로고침 직후 URL에 토큰이 없더라도 localStorage에 저장된 토큰이 있으면 즉시 URL에 복원"""
+    """새로고침 직후 URL에 토큰이 없더라도 localStorage에 저장된 토큰이 있으면 URL에 복원"""
     if st.session_state.get("_ls_checked_once"):
         return
     components.html(
@@ -334,8 +336,7 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
 
 
 def render_supabase_login_gate() -> bool:
-    """1) 확인만 먼저 수행 -> 통과 시 즉시 True 반환 (불필요한 화면 재호출 없음)"""
-    # 이미 현재 세션에서 확인이 끝난 상태면 아무 화면도 그리지 않고 즉시 통과
+    """확인만 먼저 수행 -> 통과 시 즉시 True 반환"""
     if st.session_state.get("sb_user_id"):
         _apply_role_based_ui()
         _inject_storage_sync_js()
@@ -343,7 +344,6 @@ def render_supabase_login_gate() -> bool:
 
     sb = get_supabase()
 
-    # 저장된 토큰이 있으면 로그인 화면을 그리기 전에 검증만 수행
     raw_rt, raw_ts = _read_token_from_url()
     if raw_rt:
         is_reauth_due = True
@@ -399,7 +399,6 @@ def render_supabase_login_gate() -> bool:
                 _clear_token_everywhere()
                 st.session_state["_ls_checked_once"] = True
 
-    # 여기까지 내려왔다면 미로그인 상태이므로 로그인 화면만 표시하고 메인 화면은 차단(False 반환 -> st.stop)
     _apply_role_based_ui()
     _inject_storage_sync_js()
     _inject_auto_restore_from_ls_js()
@@ -442,7 +441,6 @@ def render_supabase_login_gate() -> bool:
                     if auth_res.session and auth_res.session.refresh_token:
                         _persist_token_everywhere(auth_res.session.refresh_token, int(time.time()))
 
-                    # st.rerun()으로 화면을 다시 부르지 않고 로그인 창만 즉시 지운 뒤 메인 화면으로 직행
                     gate_slot.empty()
                     _apply_role_based_ui()
                     _inject_storage_sync_js()
@@ -646,8 +644,6 @@ def increment_usage() -> None:
 
 def save_turn_to_supabase(user_content: str, assistant_content: str) -> None:
     """현재 질문과 답변을 Supabase(chat_sessions, chat_messages)에 영구 저장"""
-    from datetime import datetime, timezone
-
     user_id = st.session_state.get("sb_user_id")
     if not user_id:
         return
@@ -684,7 +680,6 @@ def render_chat_history_sidebar() -> None:
 
     _apply_role_based_ui()
 
-    # 최신 대화 데이터만 채워 넣고 st.rerun()은 호출하지 않음 (동시 재호출 충돌 방지)
     if not st.session_state.get("messages") and not st.session_state.get("_manual_new_chat"):
         try:
             sb_init = get_supabase()
@@ -757,4 +752,31 @@ def render_chat_history_sidebar() -> None:
                 .select("id, title, updated_at")
                 .eq("user_id", user_id)
                 .order("updated_at", desc=True)
-                .
+                .limit(15)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            sessions = []
+
+        if not sessions:
+            st.caption("저장된 대화가 없습니다.")
+        else:
+            for s in sessions:
+                is_curr = s["id"] == st.session_state.get("current_session_id")
+                label = f"▶ {s['title']}" if is_curr else s["title"]
+                if st.button(label, key=f"sess_{s['id']}", use_container_width=True):
+                    msgs = (
+                        sb.table("chat_messages")
+                        .select("role, content")
+                        .eq("session_id", s["id"])
+                        .order("created_at", desc=False)
+                        .execute()
+                        .data
+                        or []
+                    )
+                    st.session_state["current_session_id"] = s["id"]
+                    st.session_state["messages"] = msgs
+                    st.session_state["_manual_new_chat"] = False
+                    st.rerun()
