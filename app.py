@@ -87,6 +87,17 @@ def sync_access_with_sheets() -> None:
             company_name=(st.session_state.get("user_company") or st.session_state.get("reg_company_name") or "").strip(),
             phone=(st.session_state.get("reg_phone") or "").strip(),
         )
+        if isinstance(res, dict):
+            _plan_txt = str(res.get("plan_type") or res.get("plan") or res.get("status_badge") or "").lower()
+            _is_unlim = bool(
+                res.get("unlimited")
+                or res.get("quota_mode") == "unlimited"
+                or ("무제한" in _plan_txt)
+                or ("unlimited" in _plan_txt)
+            )
+            res["unlimited"] = _is_unlim
+            res["quota_mode"] = "unlimited" if _is_unlim else (res.get("quota_mode") or "limited")
+            st.session_state["is_unlimited_quota"] = _is_unlim
         st.session_state["access_info"] = res
         st.session_state["access_denied"] = not bool(res.get("allowed", True))
         st.session_state["access_denied_msg"] = res.get("status_badge", "접근이 제한되었습니다.")
@@ -306,6 +317,12 @@ import time
 if not render_supabase_login_gate():
     st.sidebar.empty()
     st.stop()
+
+if not st.session_state.get("access_info") and not st.session_state.get("_fti_access_synced_once"):
+    st.session_state["_fti_access_synced_once"] = True
+    sync_access_with_sheets()
+
+banner_slot = st.empty()
 
 # Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
 api_key = st.secrets.get("GEMINI_API_KEY", "")

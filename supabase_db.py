@@ -838,22 +838,41 @@ def render_chat_history_sidebar() -> None:
             st.error(f"자동 복원 오류: {e}")
 
     profile = st.session_state.get("sb_profile") or {}
+    access_info = st.session_state.get("access_info") or {}
+
     email = (profile.get("email") or st.session_state.get("user_email") or "").strip().lower()
-    plan = profile.get("plan") or "일반회원"
-    expire_date = profile.get("expire_date")
+    plan = (
+        access_info.get("plan_type")
+        or access_info.get("plan")
+        or profile.get("plan")
+        or "미지정"
+    )
+    expire_date = access_info.get("expire_date") or profile.get("expire_date")
     total_used = int(profile.get("daily_usage") or 0)
     days_elapsed = _get_trial_days_elapsed(profile)
     days_left = max(0, TRIAL_DAYS_LIMIT - days_elapsed)
-    company = profile.get("company_name") or ""
+    company = access_info.get("company_name") or profile.get("company_name") or ""
     dept = profile.get("department") or ""
     user_name = profile.get("user_name") or profile.get("email", "")
 
     org_label = f"{company} ({dept})" if dept else company
-    badge = (
-        f"🌟 {plan} (무제한)"
-        if _is_paid_plan(plan, expire_date, email)
-        else f"🆓 일반회원 (잔여 {days_left}일 · {total_used}/{TRIAL_TOTAL_QUOTA}회)"
+    plan_clean = str(plan).strip()
+
+    is_unlimited = bool(
+        access_info.get("unlimited")
+        or access_info.get("quota_mode") == "unlimited"
+        or st.session_state.get("is_unlimited_quota", False)
     )
+    is_paid = _is_paid_plan(plan_clean, expire_date, email)
+
+    if is_paid and plan_clean not in ("미지정", "일반회원"):
+        quota_label = "무제한" if is_unlimited else (f"만료 {expire_date}" if expire_date else "유효")
+        badge = f"🌟 {plan_clean} ({quota_label})"
+    elif plan_clean and plan_clean not in ("일반회원", "미지정"):
+        badge = f"🪪 {plan_clean} (잔여 {days_left}일 · {total_used}/{TRIAL_TOTAL_QUOTA}회)"
+    else:
+        badge = f"🆓 일반회원 (잔여 {days_left}일 · {total_used}/{TRIAL_TOTAL_QUOTA}회)"
+
     st.caption(f"👤 {org_label} · {user_name} · {badge}")
 
     with st.expander("💬 대화 기록 / 로그아웃", expanded=False):
