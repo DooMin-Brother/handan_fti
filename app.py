@@ -150,7 +150,7 @@ st.set_page_config(
 )
 
 # 쿠키 매니저 초기화 (여기에 넣으시면 됩니다)
-cookie_manager = stx.CookieManager()
+
 
 # 👇 만약 위쪽에서 이미 supabase를 정의했다면 자동 로그인 코드도 여기에 바로 넣으세요.
 mobile_icon_url = _img_to_data_url("icon_mobile.png", "image/png") or _svg_to_data_url(_fti_icon_svg)
