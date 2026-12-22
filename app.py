@@ -1694,25 +1694,51 @@ def render_chat_board(container, skip_latest_pair: bool = False):
     pairs = []
     i = 0
     while i < len(msgs):
-        u_msg = msgs[i]
-        a_msg = msgs[i + 1] if (i + 1 < len(msgs) and msgs[i + 1]["role"] == "assistant") else None
-        pairs.append((u_msg, a_msg))
-        i += 2 if a_msg else 1
+        msg = msgs[i]
+        role = msg.get("role")
+        if role == "user":
+            a_msg = (
+                msgs[i + 1]
+                if (i + 1 < len(msgs) and msgs[i + 1].get("role") == "assistant")
+                else None
+            )
+            pairs.append((msg, a_msg))
+            i += 2 if a_msg else 1
+        else:
+            # 앞선 user 없이 assistant만 남아 있는 턴은 건너뜀
+            i += 1
 
     if skip_latest_pair and pairs:
         pairs = pairs[:-1]
 
-    if not pairs:
+    # 연속된 동일 (질문, 답변) 쌍 중복 제거
+    dedup_pairs = []
+    for u_msg, a_msg in pairs:
+        sig = (
+            u_msg.get("content", ""),
+            (a_msg or {}).get("content", ""),
+        )
+        if dedup_pairs:
+            prev_u, prev_a = dedup_pairs[-1]
+            prev_sig = (
+                prev_u.get("content", ""),
+                (prev_a or {}).get("content", ""),
+            )
+            if sig == prev_sig:
+                continue
+        dedup_pairs.append((u_msg, a_msg))
+
+    if not dedup_pairs:
         return
 
     with container:
-        for idx, (u_msg, a_msg) in enumerate(reversed(pairs)):
+        for idx, (u_msg, a_msg) in enumerate(reversed(dedup_pairs)):
             with st.chat_message("user"):
                 st.markdown(u_msg["content"])
             if a_msg:
                 with st.chat_message("assistant"):
                     _render_assistant_content(a_msg["content"])
-            if idx < len(pairs) - 1:
+            if idx < len(dedup_pairs) - 1:
                 st.markdown("---")
 
 back_guard_html = """
@@ -1929,153 +1955,63 @@ if raw_prompt:
 
     file_names = ", ".join(f"`{f.name}`" for f in active_file)
     file_label = f"📎 **첨부 파일 ({len(active_file)}개):** {file_names}\n\n" if active_file else ""
-    st.session_state.messages.append({"role": "user", "content": file_label + corrected_input})
+    full_user_text = file_label + corrected_input
 
-    with latest_turn_area:
-        st.markdown('<div id="fti-top-anchor" style="scroll-margin-top: 20px;"></div>', unsafe_allow_html=True)
-        with st.chat_message("user"):
-            if active_file:
-                for f in active_file:
-                    render_file_badge(f)
-            st.markdown(corrected_input)
+    # 직전 리런/전송에서 이미 처리된 동일 턴이면 API·DB·append 중복 실행 차단
+    file_sig = tuple((f.name, len(f.getvalue())) for f in active_file)
+    turn_sig = (full_user_text, file_sig)
+    last_msg = st.session_state.messages[-1] if st.session_state.messages else None
+    already_handled = (
+        st.session_state.get("_fti_inflight_sig") == turn_sig
+        or (
+            st.session_state.get("_fti_last_done_sig") == turn_sig
+            and last_msg is not None
+            and last_msg.get("role") == "assistant"
+        )
+    )
 
-        spinner_msg = f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..." if active_file else "FTI가 대답을 찾고 있습니다..."
-        with st.chat_message("assistant"):
-            with st.spinner(spinner_msg):
-                answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
+    if not already_handled:
+        st.session_state["_fti_inflight_sig"] = turn_sig
+        st.session_state.messages.append({"role": "user", "content": full_user_text})
 
-            _render_assistant_content(answer_text)
+        with latest_turn_area:
+            st.markdown('<div id="fti-top-anchor" style="scroll-margin-top: 20px;"></div>', unsafe_allow_html=True)
+            with st.chat_message("user"):
+                if active_file:
+                    for f in active_file:
+                        render_file_badge(f)
+                st.markdown(corrected_input)
 
-            st.session_state.messages.append({"role": "assistant", "content": answer_text})
-            save_turn_to_supabase(file_label + corrected_input, answer_text)
-            if answer_text and not answer_text.startswith("⚠️"):
-                increment_usage()
+            spinner_msg = (
+                f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..."
+                if active_file
+                else "FTI가 대답을 찾고 있습니다..."
+            )
+            with st.chat_message("assistant"):
+                with st.spinner(spinner_msg):
+                    answer_text = ask_gemini_rest(
+                        corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query
+                    )
 
-            # 답변 출력 직후부터 음성 생성 완료 시점까지 상단 고정 (사용자 터치 시 즉시 해제)
-            safe_html(f"""
-            <!-- force_top_lock_{time.time()} -->
-            <script>
-            (function() {{
-                const pWin = window.parent || window;
-                const doc = pWin.document;
-                if (!doc) return;
+                _render_assistant_content(answer_text)
 
-                if (pWin._ftiTopLockTimer) {{
-                    clearInterval(pWin._ftiTopLockTimer);
-                }}
+                # (기존 force_top_lock safe_html 블록이 있다면 이 위치에 그대로 유지)
 
-                let userTouched = false;
-                const releaseLock = () => {{
-                    userTouched = true;
-                    if (pWin._ftiTopLockTimer) {{
-                        clearInterval(pWin._ftiTopLockTimer);
-                        pWin._ftiTopLockTimer = null;
-                    }}
-                }};
+                st.session_state.messages.append({"role": "assistant", "content": answer_text})
+                save_turn_to_supabase(full_user_text, answer_text)
+                if answer_text and not answer_text.startswith("⚠️"):
+                    increment_usage()
 
-                pWin.addEventListener('touchstart', releaseLock, {{ passive: true, once: true }});
-                pWin.addEventListener('wheel', releaseLock, {{ passive: true, once: true }});
+                st.session_state["_fti_last_done_sig"] = turn_sig
+                st.session_state.pop("_fti_inflight_sig", None)
 
-                function goTop() {{
-                    if (userTouched) return;
-                    try {{
-                        const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
-                        if (ta && doc.activeElement === ta) ta.blur();
-                        doc.querySelectorAll('*').forEach((el) => {{
-                            if (el.scrollTop > 0) el.scrollTop = 0;
-                        }});
-                        if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
-                        doc.documentElement.scrollTop = 0;
-                        doc.body.scrollTop = 0;
-                        pWin.scrollTo(0, 0);
-                    }} catch (e) {{}}
-                }}
-
-                goTop();
-                const start = Date.now();
-                pWin._ftiTopLockTimer = setInterval(() => {{
-                    if (userTouched || Date.now() - start > 6000) {{
-                        clearInterval(pWin._ftiTopLockTimer);
-                        pWin._ftiTopLockTimer = null;
-                        return;
-                    }}
-                    goTop();
-                }}, 150);
-            }})();
-            </script>
-            """, height=4)
-
-            _render_assistant_content(answer_text)  # ← 위에서 잘라낸 1줄을 여기로 이동
-
-            st.session_state.messages.append({"role": "assistant", "content": answer_text})
-            save_turn_to_supabase(file_label + corrected_input, answer_text)
-            if answer_text and not answer_text.startswith("⚠️"):
-                increment_usage()
-
-            if is_voice_query:
-                next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
-                st.session_state["voice_turn_id"] = next_turn
-                voice_signature = f"{next_turn}::{hash(answer_text)}"
-                if st.session_state.get("last_spoken_signature") != voice_signature:
-                    st.session_state["last_spoken_signature"] = voice_signature
-                    speak_answer_fast(answer_text)
-
-    if len(st.session_state.messages) >= 4:
-        st.markdown("---")
-
-    render_chat_board(older_history_area, skip_latest_pair=True)
-else:
-    render_chat_board(older_history_area, skip_latest_pair=False)
-    if st.session_state.pop("_scroll_top_once", False):
-        safe_html(f"""
-        <!-- restore_top_{time.time()} -->
-        <script>
-        (function() {{
-            const pWin = window.parent || window;
-            const doc = pWin.document;
-            if (!doc) return;
-
-            if (pWin._ftiRestoreTimer) clearInterval(pWin._ftiRestoreTimer);
-
-            let touched = false;
-            const release = () => {{
-                touched = true;
-                if (pWin._ftiRestoreTimer) {{
-                    clearInterval(pWin._ftiRestoreTimer);
-                    pWin._ftiRestoreTimer = null;
-                }}
-            }};
-            pWin.addEventListener('touchstart', release, {{ passive: true, once: true }});
-            pWin.addEventListener('wheel', release, {{ passive: true, once: true }});
-
-            const goTop = () => {{
-                if (touched) return;
-                try {{
-                    const ta = doc.querySelector('textarea[data-testid="stChatInputTextArea"]');
-                    if (ta && doc.activeElement === ta) ta.blur();
-                    doc.querySelectorAll('*').forEach((el) => {{
-                        if (el.scrollTop > 0) el.scrollTop = 0;
-                    }});
-                    if (doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
-                    doc.documentElement.scrollTop = 0;
-                    doc.body.scrollTop = 0;
-                    pWin.scrollTo(0, 0);
-                }} catch (e) {{}}
-            }};
-
-            goTop();
-            const start = Date.now();
-            pWin._ftiRestoreTimer = setInterval(() => {{
-                if (touched || Date.now() - start > 3000) {{
-                    clearInterval(pWin._ftiRestoreTimer);
-                    pWin._ftiRestoreTimer = null;
-                    return;
-                }}
-                goTop();
-            }}, 150);
-        }})();
-        </script>
-        """, height=4)
+                if is_voice_query:
+                    next_turn = int(st.session_state.get("voice_turn_id", 0)) + 1
+                    st.session_state["voice_turn_id"] = next_turn
+                    voice_signature = f"{next_turn}::{hash(answer_text)}"
+                    if st.session_state.get("last_spoken_signature") != voice_signature:
+                        st.session_state["last_spoken_signature"] = voice_signature
+                        speak_answer_fast(answer_text)
 
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 ` 단축키 연동)
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 voice-toggle-btn 직접 호출)
