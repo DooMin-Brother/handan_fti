@@ -307,8 +307,6 @@ if not render_supabase_login_gate():
     st.sidebar.empty()
     st.stop()
 
-banner_slot = st.empty()
-
 # Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
 api_key = st.secrets.get("GEMINI_API_KEY", "")
 with st.sidebar:
@@ -1448,6 +1446,9 @@ def ask_gemini_rest(prompt, key, uploaded_file=None, is_voice=False):
         )
 
     t0 = time.perf_counter()
+    selected_pdfs = st.session_state.get("fti_selected_pdfs") or []
+    candidate_pdfs = [m["name"] for m in (st.session_state.get("current_pool_items") or [])]
+
     parts = []
     prompt = apply_stt_correction(prompt)
 
@@ -1936,6 +1937,7 @@ def render_file_badge(file_obj):
 latest_turn_area = st.container()
 older_history_area = st.container()
 
+did_handle_turn = False
 if raw_prompt:
     allowed, limit_msg = check_usage_allowed()
     if not allowed:
@@ -2014,6 +2016,8 @@ if raw_prompt:
                     if st.session_state.get("last_spoken_signature") != voice_signature:
                         st.session_state["last_spoken_signature"] = voice_signature
                         speak_answer_fast(answer_text)
+
+render_chat_board(older_history_area, skip_latest_pair=did_handle_turn)
 
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 ` 단축키 연동)
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 voice-toggle-btn 직접 호출)
