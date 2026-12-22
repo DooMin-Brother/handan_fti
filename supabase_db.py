@@ -113,23 +113,18 @@ def _render_cookie_sync() -> None:
 
     if should_clear:
         cm.delete(COOKIE_RT_NAME, key="del_rt")
-        cm.delete(COOKIE_TS_NAME, key="del_ts")
         return
 
     if token_to_set:
-        cm.set(COOKIE_RT_NAME, token_to_set, expires_at=expires, key="set_rt")
-    if ts_to_set:
-        cm.set(COOKIE_TS_NAME, str(ts_to_set), expires_at=expires, key="set_ts")
-
+        ts_val = str(ts_to_set) if ts_to_set else str(time.time())
+        cm.set(COOKIE_RT_NAME, f"{token_to_set}::{ts_val}", expires_at=expires, key="set_rt")
 
 def _normalize_phone(raw: str) -> str:
     return re.sub(r"[^0-9]", "", raw or "")
 
-
 def _extract_domain(email: str) -> str:
     email = (email or "").strip().lower()
     return email.split("@", 1)[1] if "@" in email else ""
-
 
 def _is_paid_plan(plan: str, expire_date: str | None) -> bool:
     p = (plan or "일반회원").strip().lower()
@@ -286,8 +281,15 @@ def render_supabase_login_gate() -> bool:
         raw_rt = ""
         raw_ts = ""
         try:
-            raw_rt = st.context.cookies.get(COOKIE_RT_NAME, "")
-            raw_ts = st.context.cookies.get(COOKIE_TS_NAME, "")
+            combined = st.context.cookies.get(COOKIE_RT_NAME, "")
+            if not combined:
+                cm_read = stx.CookieManager(key="handan_auth_cookie_read")
+                combined = cm_read.get(COOKIE_RT_NAME) or ""
+            if "::" in combined:
+                raw_rt, raw_ts = combined.split("::", 1)
+            else:
+                raw_rt = combined
+                raw_ts = st.context.cookies.get(COOKIE_TS_NAME, "")
         except Exception:
             raw_rt = ""
             raw_ts = ""
