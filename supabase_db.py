@@ -99,25 +99,44 @@ def _apply_role_based_ui() -> None:
     )
 
 
+def _get_cookie_manager():
+    """동일 키로 CookieManager를 한 번만 렌더링해 읽기·쓰기를 모두 처리"""
+    if "_fti_cm" not in st.session_state:
+        st.session_state["_fti_cm"] = None
+    return stx.CookieManager(key="handan_auth_cookie_mgr")
+
+
 def _render_cookie_sync() -> None:
     """브라우저 쿠키에 자동 로그인 토큰 및 마지막 수동 로그인 시각을 동기화하거나 삭제"""
-    token_to_set = st.session_state.pop("cookie_sync_token", None)
-    ts_to_set = st.session_state.pop("cookie_sync_ts", None)
-    should_clear = st.session_state.pop("cookie_clear", False)
+    token_to_set = st.session_state.get("cookie_sync_token")
+    ts_to_set = st.session_state.get("cookie_sync_ts")
+    should_clear = st.session_state.get("cookie_clear", False)
 
-    if not (should_clear or token_to_set or ts_to_set):
+    if not (should_clear or token_to_set):
         return
 
-    cm = stx.CookieManager(key="handan_auth_cookie_mgr")
-    expires = datetime.datetime.now() + datetime.timedelta(days=90)
+    cm = _get_cookie_manager()
 
     if should_clear:
-        cm.delete(COOKIE_RT_NAME, key="del_rt")
+        existing = st.context.cookies.get(COOKIE_RT_NAME, "") or cm.get(COOKIE_RT_NAME)
+        if existing:
+            cm.delete(COOKIE_RT_NAME, key="del_rt")
+        else:
+            st.session_state.pop("cookie_clear", None)
         return
 
     if token_to_set:
-        ts_val = str(ts_to_set) if ts_to_set else str(time.time())
-        cm.set(COOKIE_RT_NAME, f"{token_to_set}::{ts_val}", expires_at=expires, key="set_rt")
+        ts_val = str(ts_to_set) if ts_to_set else str(int(time.time()))
+        target_val = f"{token_to_set}::{ts_val}"
+        current_val = st.context.cookies.get(COOKIE_RT_NAME, "") or (cm.get(COOKIE_RT_NAME) or "")
+
+        if current_val == target_val:
+            # 브라우저 쿠키에 실제로 저장 완료된 것이 확인되면 세션에서 정리
+            st.session_state.pop("cookie_sync_token", None)
+            st.session_state.pop("cookie_sync_ts", None)
+        else:
+            expires = datetime.datetime.now() + datetime.timedelta(days=90)
+            cm.set(COOKIE_RT_NAME, target_val, expires_at=expires, key="set_rt")
 
 def _normalize_phone(raw: str) -> str:
     return re.sub(r"[^0-9]", "", raw or "")
@@ -277,22 +296,34 @@ def render_supabase_login_gate() -> bool:
     sb = get_supabase()
 
     # 저장된 브라우저 쿠키가 있으면 자동 로그인 검증 시도
+    cm_gate = None
     if not st.session_state.get("cookie_clear"):
         raw_rt = ""
         raw_ts = ""
+        need_stop = False
         try:
-            combined = st.context.cookies.get(COOKIE_RT_NAME, "")
+            combined = urllib.parse.unquote(st.context.cookies.get(COOKIE_RT_NAME, "") or "")
             if not combined:
-                cm_read = stx.CookieManager(key="handan_auth_cookie_read")
-                combined = cm_read.get(COOKIE_RT_NAME) or ""
-            if "::" in combined:
-                raw_rt, raw_ts = combined.split("::", 1)
-            else:
-                raw_rt = combined
-                raw_ts = st.context.cookies.get(COOKIE_TS_NAME, "")
+                cm_gate = _get_cookie_manager()
+                all_cookies = cm_gate.get_all(key="get_all_rt")
+                # CookieManager 첫 마운트 시(None 반환)에는 브라우저에서 쿠키를 가져오는 중이므로 잠시 대기
+                if all_cookies is None:
+                    need_stop = True
+                else:
+                    combined = urllib.parse.unquote(str(all_cookies.get(COOKIE_RT_NAME, "") or ""))
+
+            if not need_stop:
+                if "::" in combined:
+                    raw_rt, raw_ts = combined.split("::", 1)
+                else:
+                    raw_rt = combined
+                    raw_ts = st.context.cookies.get(COOKIE_TS_NAME, "")
         except Exception:
             raw_rt = ""
             raw_ts = ""
+
+        if need_stop:
+            st.stop()
 
         if raw_rt:
             # 1) 마지막 수동 로그인으로부터 30일 경과 여부 검사 (기업·유료 회원 정기 유효성 체크)
@@ -341,14 +372,23 @@ def render_supabase_login_gate() -> bool:
                             st.session_state["sb_profile"] = profile
                             if session.refresh_token:
                                 st.session_state["cookie_sync_token"] = session.refresh_token
+                                st.session_state["cookie_sync_ts"] = raw_ts
                             _apply_role_based_ui()
-                            _render_cookie_sync()
+                            if cm_gate is None:
+                                _render_cookie_sync()
+                            else:
+                                # 이번 실행에서 이미 CookieManager를 마운트했으므로 다음 렌더링에서 동기화
+                                st.rerun()
                             return True
                 except Exception:
                     st.session_state["cookie_clear"] = True
 
     _apply_role_based_ui()
-    _render_cookie_sync()
+    if cm_gate is None:
+        _render_cookie_sync()
+    elif st.session_state.get("cookie_clear"):
+        # 이미 cm_gate가 마운트된 상태에서 쿠키 삭제가 필요하면 다음 렌더링에서 삭제 실행
+        st.rerun()
 
     st.markdown("### 🔐 한단제어기술 FTI 로그인")
 
@@ -374,14 +414,6 @@ def render_supabase_login_gate() -> bool:
                 if not user:
                     st.error("로그인에 실패했습니다.")
                     return False
-                if auth_res.session:
-                    cm = st.session_state.get("_cookie_manager")
-                    if cm:
-                        cm.set(
-                            "handan_refresh_token",
-                            auth_res.session.refresh_token,
-                            expires_at=datetime.datetime.now() + datetime.timedelta(days=30),
-                        )
 
                 raw_profile = _load_user_profile(user.id)
                 profile = _sync_profile_with_domain(user.id, email, raw_profile)
@@ -393,6 +425,7 @@ def render_supabase_login_gate() -> bool:
                     st.session_state["cookie_sync_token"] = auth_res.session.refresh_token
                     st.session_state["cookie_sync_ts"] = str(int(time.time()))
                 st.rerun()
+
             except Exception as e:
                 err_msg = str(e)
                 if "Email not confirmed" in err_msg:
