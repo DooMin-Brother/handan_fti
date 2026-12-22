@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import re
 import time
@@ -14,9 +16,9 @@ TRIAL_DAYS_LIMIT = 5        # 일반회원 무료 체험 기간 (5일)
 TRIAL_TOTAL_QUOTA = 30      # 일반회원 무료 체험 총 질문 한도 (30회)
 REAUTH_INTERVAL_DAYS = 30   # 기업·유료 회원 유효성 정기 재확인 주기 (30일)
 
-COOKIE_RT_NAME = "fti_rt"   # 브라우저 인증 쿠키 키 (주소창 노출 없음)
+COOKIE_TICKET_NAME = "fti_ticket"  # 고정 서명 티켓 쿠키 키 (재발급/소멸 충돌 없음)
 
-# 관리자 판별 기준 (구글 시트 '관리자무료' 등급 또는 관리자 이메일)
+# 관리자 판별 기준
 ADMIN_PLANS = {"관리자무료"}
 ADMIN_EMAILS = {
     "callonus@handancity.co.kr",
@@ -26,14 +28,12 @@ ADMIN_EMAILS = {
     "ht.kim@handancity.co.kr",
 }
 
-# 포털·개인 메일 도메인 목록 (기업 도메인 자동 매핑 제외 대상)
 PUBLIC_EMAIL_DOMAINS = {
     "naver.com", "hanmail.net", "daum.net", "nate.com",
     "gmail.com", "kakao.com", "hotmail.com", "outlook.com",
     "yahoo.com", "yahoo.co.kr", "icloud.com", "me.com",
 }
 
-# 유료/무제한 질문이 허용되는 등급 목록 (한글 시트 값 + 영문 호환)
 PAID_PLAN_TYPES = {
     "paid", "enterprise", "company",
     "연간개인",
@@ -44,7 +44,6 @@ PAID_PLAN_TYPES = {
     "관리자무료",
 }
 
-# 기업 도메인 기반 등급 목록 (도메인 비활성/만료 시 일반회원 전환 대상)
 CORPORATE_PLAN_TYPES = {
     "company",
     "연간기업",
@@ -53,7 +52,6 @@ CORPORATE_PLAN_TYPES = {
     "연간기업(31인이상)",
 }
 
-# 기업 요금제별 최대 허용 가입 인원 (None = 무제한)
 COMPANY_SEAT_LIMITS = {
     "연간기업(10인미만)": 9,
     "연간기업(10~30인)": 30,
@@ -70,8 +68,43 @@ def get_supabase() -> Client:
     return create_client(url, key)
 
 
+def _get_signing_secret() -> bytes:
+    """위조 방지용 서명 비밀키 (서버의 SUPABASE_KEY 활용)"""
+    raw_secret = str(st.secrets.get("SUPABASE_KEY", "handan-fti-fallback-secret"))
+    return raw_secret.encode("utf-8")
+
+
+def _create_signed_ticket(user_id: str, email: str, ts_val: int | None = None) -> str:
+    """새로고침해도 바뀌지 않는 30일 유효 고정 서명 티켓 생성"""
+    ts_str = str(ts_val if ts_val is not None else int(time.time()))
+    payload = f"{user_id}|{email}|{ts_str}"
+    sig = hmac.new(_get_signing_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    raw_ticket = f"{payload}|{sig}"
+    return urllib.parse.quote(raw_ticket, safe="")
+
+
+def _verify_signed_ticket(raw_cookie: str) -> tuple[str, str, int] | None:
+    """쿠키의 고정 티켓 서명을 검증하고 (user_id, email, login_ts) 반환"""
+    if not raw_cookie:
+        return None
+    try:
+        decoded = urllib.parse.unquote(str(raw_cookie).strip())
+        parts = decoded.split("|")
+        if len(parts) != 4:
+            return None
+        user_id, email, ts_str, sig = parts
+        payload = f"{user_id}|{email}|{ts_str}"
+        expected_sig = hmac.new(
+            _get_signing_secret(), payload.encode("utf-8"), hashlib.sha256
+        ).hexdigest()[:24]
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        return user_id, email.strip().lower(), int(float(ts_str))
+    except Exception:
+        return None
+
+
 def is_admin_user() -> bool:
-    """현재 로그인한 사용자가 관리자인지 확인"""
     if not st.session_state.get("sb_user_id"):
         return False
     profile = st.session_state.get("sb_profile") or {}
@@ -81,7 +114,6 @@ def is_admin_user() -> bool:
 
 
 def _apply_role_based_ui() -> None:
-    """비로그인 및 일반 사용자 화면에서는 앱 관리/개발자 툴바를 숨기고, 관리자 로그인 시에만 표시"""
     if is_admin_user():
         return
     st.markdown(
@@ -97,66 +129,6 @@ def _apply_role_based_ui() -> None:
         """,
         unsafe_allow_html=True,
     )
-
-
-def _clean_legacy_url_params() -> None:
-    if "fti_s" in st.query_params:
-        del st.query_params["fti_s"]
-
-
-def _parse_cookie_val(raw_val: str) -> tuple[str, str]:
-    raw = urllib.parse.unquote(str(raw_val or "")).strip()
-    if not raw:
-        return "", ""
-    if "." in raw:
-        return raw.rsplit(".", 1)
-    if "::" in raw:
-        return raw.split("::", 1)
-    return raw, ""
-
-
-def _queue_cookie_write(refresh_token: str, ts_val: str | int | None = None) -> None:
-    if not refresh_token:
-        return
-    ts_str = str(ts_val) if ts_val else str(int(time.time()))
-    st.session_state["_cookie_to_write"] = f"{refresh_token}.{ts_str}"
-    st.session_state.pop("_cookie_to_clear", None)
-
-
-def _queue_cookie_clear() -> None:
-    st.session_state.pop("_cookie_to_write", None)
-    st.session_state["_cookie_to_clear"] = True
-
-
-def _sync_pending_cookie(cm, current_cookies: dict) -> None:
-    """CookieManager 기본 호환 인자만 사용하여 실제 반영이 확인될 때까지 쿠키 동기화"""
-    val_to_write = st.session_state.get("_cookie_to_write")
-    should_clear = st.session_state.get("_cookie_to_clear", False)
-
-    existing_val = str(
-        st.context.cookies.get(COOKIE_RT_NAME, "")
-        or current_cookies.get(COOKIE_RT_NAME, "")
-        or ""
-    )
-
-    if should_clear:
-        if existing_val:
-            try:
-                cm.delete(COOKIE_RT_NAME)
-            except Exception:
-                pass
-        else:
-            st.session_state.pop("_cookie_to_clear", None)
-        return
-
-    if val_to_write:
-        if urllib.parse.unquote(existing_val) == val_to_write:
-            st.session_state.pop("_cookie_to_write", None)
-            return
-
-        expires = datetime.now() + timedelta(days=90)
-        # same_site="none" 옵션이 구버전 컴포넌트에서 무시되는 버그 방지를 위해 표준 인자만 전달
-        cm.set(COOKIE_RT_NAME, val_to_write, expires_at=expires)
 
 
 def _normalize_phone(raw: str) -> str:
@@ -304,278 +276,263 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
 
 
 def render_supabase_login_gate() -> bool:
-    """확인 완료 전에는 로그인 창을 렌더링하지 않고, 통과 시 즉시 메인 화면으로 진입"""
-    _clean_legacy_url_params()
+    """고정 서명 티켓 방식으로 새로고침 시 재발급 충돌 없이 즉시 인증 확인"""
+    if "fti_s" in st.query_params:
+        del st.query_params["fti_s"]
 
-    # CookieManager를 맨 위에서 딱 1번 마운트하고 현재 쿠키 사전을 읽어옴
-    cm = stx.CookieManager(key="fti_cm_root")
-    cm_cookies = cm.get_all()
-    if not isinstance(cm_cookies, dict):
-        cm_cookies = {}
-
-    # 1) 이미 현재 세션이 로그인 상태이면 쿠키 쓰기 예약만 처리하고 즉시 통과
+    # 1) 이미 로그인된 세션: 최초 수동 로그인 직후 쿠키 1회 저장만 마치고 즉시 통과
     if st.session_state.get("sb_user_id"):
-        _sync_pending_cookie(cm, cm_cookies)
+        ticket_to_save = st.session_state.get("_ticket_to_save")
+        if ticket_to_save:
+            hdr_now = str(st.context.cookies.get(COOKIE_TICKET_NAME, "") or "")
+            if hdr_now == ticket_to_save:
+                st.session_state.pop("_ticket_to_save", None)
+            else:
+                cm_set = stx.CookieManager(key="fti_cm_writer")
+                expires = datetime.now() + timedelta(days=90)
+                cm_set.set(COOKIE_TICKET_NAME, ticket_to_save, expires_at=expires)
         _apply_role_based_ui()
         return True
 
-    # 2) 로그아웃 직후 쿠키 삭제 처리
-    if st.session_state.get("_cookie_to_clear"):
-        _sync_pending_cookie(cm, cm_cookies)
-
-    sb = get_supabase()
-
-    # 3) 새로고침 직후 쿠키 조회
-    # CookieManager는 첫 마운트(pass 0)에서 빈 dict {} 를 반환한 뒤 브라우저가 즉시 재실행(pass 1)해 실제 쿠키를 넘겨줌
-    raw_cookie_str = ""
-    if not st.session_state.get("_skip_auto_login_once"):
-        try:
-            raw_cookie_str = str(st.context.cookies.get(COOKIE_RT_NAME, "") or "")
-        except Exception:
-            raw_cookie_str = ""
-
-        if not raw_cookie_str:
-            raw_cookie_str = str(cm_cookies.get(COOKIE_RT_NAME, "") or "")
-
-        # 첫 마운트(pass 0)에서 아직 쿠키가 안 올라왔다면 로그인 화면을 그리지 않고 딱 1회 브라우저 응답 대기
-        if not raw_cookie_str and not st.session_state.get("_cm_mounted_once"):
-            st.session_state["_cm_mounted_once"] = True
-            _apply_role_based_ui()
-            st.stop()
-
-    raw_rt, raw_ts = _parse_cookie_val(raw_cookie_str)
-    if raw_rt:
-        is_reauth_due = True
-        if raw_ts:
+    # 2) 로그아웃 또는 만료 시 쿠키 삭제 처리
+    if st.session_state.get("_ticket_to_clear"):
+        hdr_now = str(st.context.cookies.get(COOKIE_TICKET_NAME, "") or "")
+        if hdr_now:
+            cm_del = stx.CookieManager(key="fti_cm_deleter")
             try:
-                elapsed_sec = time.time() - float(raw_ts)
-                if 0 <= elapsed_sec < REAUTH_INTERVAL_DAYS * 86400:
-                    is_reauth_due = False
-            except ValueError:
-                is_reauth_due = True
+                cm_del.delete(COOKIE_TICKET_NAME)
+            except Exception:
+                pass
         else:
-            is_reauth_due = False
+            st.session_state.pop("_ticket_to_clear", None)
 
-        if is_reauth_due:
-            _queue_cookie_clear()
-            _sync_pending_cookie(cm, cm_cookies)
-            st.session_state["_skip_auto_login_once"] = True
+    # 3) 새로고침(F5) / 재접속 시 쿠키에서 고정 티켓 즉시 확인 (1회용 토큰 갱신 없음)
+    raw_cookie = ""
+    if not st.session_state.get("_ticket_to_clear"):
+        try:
+            raw_cookie = str(st.context.cookies.get(COOKIE_TICKET_NAME, "") or "")
+        except Exception:
+            raw_cookie = ""
+
+        # HTTP 헤더에 없을 때만 보조로 CookieManager 조회
+        if not raw_cookie and not st.session_state.get("_cm_fallback_checked"):
+            cm_read = stx.CookieManager(key="fti_cm_reader")
+            all_c = cm_read.get_all()
+            if not all_c and not st.session_state.get("_cm_waited_once"):
+                st.session_state["_cm_waited_once"] = True
+                _apply_role_based_ui()
+                st.stop()
+            st.session_state["_cm_fallback_checked"] = True
+            if isinstance(all_c, dict):
+                raw_cookie = str(all_c.get(COOKIE_TICKET_NAME, "") or "")
+
+    parsed = _verify_signed_ticket(raw_cookie)
+    if parsed:
+        user_id, email, login_ts = parsed
+        elapsed_sec = time.time() - login_ts
+
+        # 30일 정기 재확인 주기 검사
+        if not (0 <= elapsed_sec < REAUTH_INTERVAL_DAYS * 86400):
+            st.session_state["_ticket_to_clear"] = True
             st.session_state["login_gate_notice"] = (
                 f"회원 자격 및 기업 가입자 정기 유효 여부 확인({REAUTH_INTERVAL_DAYS}일 주기)을 위해 "
                 "다시 로그인해 주세요."
             )
         else:
-            try:
-                auth_res = sb.auth.refresh_session(raw_rt)
-                user = auth_res.user if auth_res else None
-                session = auth_res.session if auth_res else None
-                if user and session:
-                    email = (user.email or "").strip().lower()
-                    raw_profile = _load_user_profile(user.id)
-                    profile = _sync_profile_with_domain(user.id, email, raw_profile)
+            raw_profile = _load_user_profile(user_id)
+            if raw_profile:
+                profile = _sync_profile_with_domain(user_id, email, raw_profile)
+                plan = profile.get("plan") or "일반회원"
+                expire_date = profile.get("expire_date")
 
-                    plan = profile.get("plan") or "일반회원"
-                    expire_date = profile.get("expire_date")
-
-                    if (
-                        not _is_paid_plan(plan, expire_date, email)
-                        and _get_trial_days_elapsed(profile) >= TRIAL_DAYS_LIMIT
-                    ):
-                        _queue_cookie_clear()
-                        _sync_pending_cookie(cm, cm_cookies)
-                        st.session_state["_skip_auto_login_once"] = True
-                        st.session_state["login_gate_notice"] = (
-                            f"일반회원 무료 체험 기간({TRIAL_DAYS_LIMIT}일)이 경과했습니다. "
-                            "유료회원 전환 신청 또는 아래 안내를 확인하신 뒤 로그인해 주세요."
-                        )
-                    else:
-                        st.session_state["sb_user_id"] = user.id
-                        st.session_state["user_email"] = email
-                        st.session_state["sb_profile"] = profile
-                        if session.refresh_token:
-                            _queue_cookie_write(session.refresh_token, raw_ts or int(time.time()))
-                            _sync_pending_cookie(cm, cm_cookies)
-                        _apply_role_based_ui()
-                        return True
-            except Exception:
-                _queue_cookie_clear()
-                _sync_pending_cookie(cm, cm_cookies)
-                st.session_state["_skip_auto_login_once"] = True
-
-    # 4) 쿠키 응답 대기(pass 1)까지 마쳤는데도 쿠키가 없을 때만 로그인 화면 표시
-    _apply_role_based_ui()
-
-    gate_slot = st.empty()
-    with gate_slot.container():
-        st.markdown("### 🔐 한단제어기술 FTI 로그인")
-
-        notice = st.session_state.pop("login_gate_notice", None)
-        if notice:
-            st.warning(notice)
-
-        tab_login, tab_signup = st.tabs(["로그인", "회원가입"])
-
-        with tab_login:
-            with st.form("sb_login_form"):
-                email = st.text_input("이메일", placeholder="example@company.co.kr").strip().lower()
-                password = st.text_input("비밀번호", type="password", autocomplete="current-password")
-                submitted = st.form_submit_button("로그인", use_container_width=True)
-
-            if submitted:
-                if not email or not password:
-                    st.error("이메일과 비밀번호를 입력해 주세요.")
-                    return False
-                try:
-                    auth_res = sb.auth.sign_in_with_password({"email": email, "password": password})
-                    user = auth_res.user
-                    if not user:
-                        st.error("로그인에 실패했습니다.")
-                        return False
-
-                    raw_profile = _load_user_profile(user.id)
-                    profile = _sync_profile_with_domain(user.id, email, raw_profile)
-
-                    st.session_state["sb_user_id"] = user.id
+                if (
+                    not _is_paid_plan(plan, expire_date, email)
+                    and _get_trial_days_elapsed(profile) >= TRIAL_DAYS_LIMIT
+                ):
+                    st.session_state["_ticket_to_clear"] = True
+                    st.session_state["login_gate_notice"] = (
+                        f"일반회원 무료 체험 기간({TRIAL_DAYS_LIMIT}일)이 경과했습니다. "
+                        "유료회원 전환 신청 또는 아래 안내를 확인하신 뒤 로그인해 주세요."
+                    )
+                else:
+                    # 티켓이 고정값이므로 쿠키를 다시 구울 필요도, st.rerun()을 부를 필요도 없이 즉시 통과!
+                    st.session_state["sb_user_id"] = user_id
                     st.session_state["user_email"] = email
                     st.session_state["sb_profile"] = profile
-                    st.session_state.pop("_skip_auto_login_once", None)
-
-                    if auth_res.session and auth_res.session.refresh_token:
-                        _queue_cookie_write(auth_res.session.refresh_token, int(time.time()))
-                        _sync_pending_cookie(cm, cm_cookies)
-
-                    gate_slot.empty()
                     _apply_role_based_ui()
                     return True
 
-                except Exception as e:
-                    err_msg = str(e)
-                    if "Email not confirmed" in err_msg:
+    # 4) 미로그인 상태가 확정된 경우에만 로그인 화면 렌더링
+    _apply_role_based_ui()
+    sb = get_supabase()
+
+    st.markdown("### 🔐 한단제어기술 FTI 로그인")
+
+    notice = st.session_state.pop("login_gate_notice", None)
+    if notice:
+        st.warning(notice)
+
+    tab_login, tab_signup = st.tabs(["로그인", "회원가입"])
+
+    with tab_login:
+        with st.form("sb_login_form"):
+            email = st.text_input("이메일", placeholder="example@company.co.kr").strip().lower()
+            password = st.text_input("비밀번호", type="password", autocomplete="current-password")
+            submitted = st.form_submit_button("로그인", use_container_width=True)
+
+        if submitted:
+            if not email or not password:
+                st.error("이메일과 비밀번호를 입력해 주세요.")
+                return False
+            try:
+                auth_res = sb.auth.sign_in_with_password({"email": email, "password": password})
+                user = auth_res.user
+                if not user:
+                    st.error("로그인에 실패했습니다.")
+                    return False
+
+                raw_profile = _load_user_profile(user.id)
+                profile = _sync_profile_with_domain(user.id, email, raw_profile)
+
+                st.session_state["sb_user_id"] = user.id
+                st.session_state["user_email"] = email
+                st.session_state["sb_profile"] = profile
+                st.session_state.pop("_ticket_to_clear", None)
+                st.session_state.pop("_cm_fallback_checked", None)
+                st.session_state.pop("_cm_waited_once", None)
+
+                # 일회용 Supabase 토큰 대신 30일 고정 서명 티켓을 예약
+                st.session_state["_ticket_to_save"] = _create_signed_ticket(user.id, email)
+                st.rerun()
+
+            except Exception as e:
+                err_msg = str(e)
+                if "Email not confirmed" in err_msg:
+                    st.error(
+                        "이메일 인증이 아직 완료되지 않았습니다. "
+                        "가입하신 메일함에서 인증 링크를 먼저 클릭해 주세요."
+                    )
+                else:
+                    st.error(f"로그인 실패: 이메일 또는 비밀번호를 확인해 주세요. ({e})")
+
+    with tab_signup:
+        with st.form("sb_signup_form"):
+            s_name = st.text_input("이름 *", placeholder="홍길동").strip()
+            s_email = st.text_input("이메일 (회사 도메인 권장) *", placeholder="example@company.co.kr").strip().lower()
+            s_pw = st.text_input("비밀번호 (6자 이상) *", type="password")
+            s_phone = st.text_input("휴대폰 번호 *", placeholder="010-1234-5678")
+            col_c, col_d = st.columns(2)
+            with col_c:
+                s_company = st.text_input(
+                    "회사명 *",
+                    placeholder="예: 한단제어기술 (개인은 '개인' 입력)",
+                ).strip()
+            with col_d:
+                s_dept = st.text_input(
+                    "소속 팀/부서 *",
+                    placeholder="예: 제어설계팀, 기술영업팀 (개인은 '없음')",
+                ).strip()
+            s_submit = st.form_submit_button("회원가입", use_container_width=True)
+
+        if s_submit:
+            phone_digits = _normalize_phone(s_phone)
+            domain = _extract_domain(s_email)
+            if (
+                not s_name
+                or not domain
+                or len(s_pw) < 6
+                or len(phone_digits) < 10
+                or not s_company
+                or not s_dept
+            ):
+                st.error("이름, 이메일, 비밀번호(6자 이상), 휴대폰 번호, 회사명, 소속 팀/부서를 모두 입력해 주세요.")
+                return False
+
+            dup = sb.table("profiles").select("id").eq("phone", phone_digits).limit(1).execute()
+            if dup.data:
+                st.error("이미 가입된 휴대폰 번호입니다. 기존 계정으로 로그인해 주세요.")
+                return False
+
+            domain_info = _lookup_company_domain(domain)
+            assigned_company = _resolve_company_name(domain_info, s_company)
+            assigned_dept = s_dept
+            assigned_plan = (domain_info.get("plan_type") or "연간기업(10인미만)").strip() if domain_info else "일반회원"
+            assigned_expire = domain_info.get("expire_date") if domain_info else None
+
+            if domain_info:
+                max_seats = COMPANY_SEAT_LIMITS.get(assigned_plan)
+                if max_seats is not None:
+                    current_count = _count_domain_members(domain)
+                    if current_count >= max_seats:
                         st.error(
-                            "이메일 인증이 아직 완료되지 않았습니다. "
-                            "가입하신 메일함에서 인증 링크를 먼저 클릭해 주세요."
+                            f"[{assigned_company}]의 현재 계약 구간({assigned_plan}, 최대 {max_seats}명) 등록 인원이 "
+                            "모두 찼습니다. 인원 구간 상향 문의: 031-478-4970 / handancity@handancity.co.kr"
                         )
-                    else:
-                        st.error(f"로그인 실패: 이메일 또는 비밀번호를 확인해 주세요. ({e})")
-
-        with tab_signup:
-            with st.form("sb_signup_form"):
-                s_name = st.text_input("이름 *", placeholder="홍길동").strip()
-                s_email = st.text_input("이메일 (회사 도메인 권장) *", placeholder="example@company.co.kr").strip().lower()
-                s_pw = st.text_input("비밀번호 (6자 이상) *", type="password")
-                s_phone = st.text_input("휴대폰 번호 *", placeholder="010-1234-5678")
-                col_c, col_d = st.columns(2)
-                with col_c:
-                    s_company = st.text_input(
-                        "회사명 *",
-                        placeholder="예: 한단제어기술 (개인은 '개인' 입력)",
-                    ).strip()
-                with col_d:
-                    s_dept = st.text_input(
-                        "소속 팀/부서 *",
-                        placeholder="예: 제어설계팀, 기술영업팀 (개인은 '없음')",
-                    ).strip()
-                s_submit = st.form_submit_button("회원가입", use_container_width=True)
-
-            if s_submit:
-                phone_digits = _normalize_phone(s_phone)
-                domain = _extract_domain(s_email)
-                if (
-                    not s_name
-                    or not domain
-                    or len(s_pw) < 6
-                    or len(phone_digits) < 10
-                    or not s_company
-                    or not s_dept
-                ):
-                    st.error("이름, 이메일, 비밀번호(6자 이상), 휴대폰 번호, 회사명, 소속 팀/부서를 모두 입력해 주세요.")
-                    return False
-
-                dup = sb.table("profiles").select("id").eq("phone", phone_digits).limit(1).execute()
-                if dup.data:
-                    st.error("이미 가입된 휴대폰 번호입니다. 기존 계정으로 로그인해 주세요.")
-                    return False
-
-                domain_info = _lookup_company_domain(domain)
-                assigned_company = _resolve_company_name(domain_info, s_company)
-                assigned_dept = s_dept
-                assigned_plan = (domain_info.get("plan_type") or "연간기업(10인미만)").strip() if domain_info else "일반회원"
-                assigned_expire = domain_info.get("expire_date") if domain_info else None
-
-                if domain_info:
-                    max_seats = COMPANY_SEAT_LIMITS.get(assigned_plan)
-                    if max_seats is not None:
-                        current_count = _count_domain_members(domain)
-                        if current_count >= max_seats:
-                            st.error(
-                                f"[{assigned_company}]의 현재 계약 구간({assigned_plan}, 최대 {max_seats}명) 등록 인원이 "
-                                "모두 찼습니다. 인원 구간 상향 문의: 031-478-4970 / handancity@handancity.co.kr"
-                            )
-                            return False
-
-                try:
-                    auth_res = sb.auth.sign_up({"email": s_email, "password": s_pw})
-                    user = auth_res.user
-                    if not user:
-                        st.error("회원가입 처리 중 오류가 발생했습니다.")
                         return False
 
-                    profile_row = {
-                        "id": user.id,
-                        "email": s_email,
-                        "email_domain": domain,
-                        "user_name": s_name,
-                        "phone": phone_digits,
-                        "company_name": assigned_company,
-                        "department": assigned_dept,
-                        "plan": assigned_plan,
-                        "expire_date": assigned_expire,
-                        "daily_usage": 0,
-                        "last_usage_date": str(date.today()),
-                    }
-                    sb.table("profiles").insert(profile_row).execute()
+            try:
+                auth_res = sb.auth.sign_up({"email": s_email, "password": s_pw})
+                user = auth_res.user
+                if not user:
+                    st.error("회원가입 처리 중 오류가 발생했습니다.")
+                    return False
 
-                    _sync_signup_to_sheet({
-                        "action": "supabase_signup",
-                        "user_email": s_email,
-                        "email_domain": domain,
-                        "user_name": s_name,
-                        "phone": phone_digits,
-                        "company_name": assigned_company,
-                        "department": assigned_dept,
-                        "plan_type": assigned_plan,
-                        "paid_expire_date": str(assigned_expire or ""),
-                    })
+                profile_row = {
+                    "id": user.id,
+                    "email": s_email,
+                    "email_domain": domain,
+                    "user_name": s_name,
+                    "phone": phone_digits,
+                    "company_name": assigned_company,
+                    "department": assigned_dept,
+                    "plan": assigned_plan,
+                    "expire_date": assigned_expire,
+                    "daily_usage": 0,
+                    "last_usage_date": str(date.today()),
+                }
+                sb.table("profiles").insert(profile_row).execute()
 
-                    if domain_info:
-                        st.success(
-                            f"[{assigned_company} {assigned_dept}] {assigned_plan} 등급으로 확인되었습니다. "
-                            f"{s_email} 메일함에서 인증 링크를 클릭하신 뒤 로그인해 주세요."
-                        )
-                    else:
-                        st.success(
-                            f"인증 메일을 {s_email} 주소로 발송했습니다. "
-                            "메일함에서 인증 링크를 클릭하신 뒤 '로그인' 탭에서 로그인해 주세요."
-                        )
-                except Exception as e:
-                    st.error(f"회원가입 실패: {e}")
+                _sync_signup_to_sheet({
+                    "action": "supabase_signup",
+                    "user_email": s_email,
+                    "email_domain": domain,
+                    "user_name": s_name,
+                    "phone": phone_digits,
+                    "company_name": assigned_company,
+                    "department": assigned_dept,
+                    "plan_type": assigned_plan,
+                    "paid_expire_date": str(assigned_expire or ""),
+                })
 
-            st.info(
-                f"""
-                **📋 회원 등급 및 이용 안내**
-                * **일반회원 (가입 즉시 자동 적용):** 회원가입 후 이메일 인증을 완료하시면 **가입일로부터 {TRIAL_DAYS_LIMIT}일간 총 {TRIAL_TOTAL_QUOTA}회** 무료로 기술지원 AI를 이용하실 수 있습니다. *(※ 이메일 및 휴대폰 번호 기준 {TRIAL_TOTAL_QUOTA}회 제공)*
-                * **연간 유료회원 가입 및 요금 안내:**
-                  1. 먼저 위 양식으로 **일반회원 가입**을 완료해 바로 사용하실 수 있습니다. *(사전 계약된 기업 도메인 이메일 가입 시 자동 승인)*
-                  2. 유료 구독 신청 및 입금 확인 후 관리자 승인(기업은 회사 도메인 등록) 시 즉시 **유료회원**으로 전환됩니다.
-                  3. **연간 이용요금 (VAT 별도):**
-                     * 개인: **12만 원 / 년**
-                     * 기업 (10인 미만): **사용자 수 × 10만 원 / 년**
-                     * 기업 (10~30인): **사용자 수 × 8만 원 / 년**
-                     * 기업 (31인 이상): **500만 원 / 년** *(동일 도메인 내 인원 무제한)*
-                  4. **입금 계좌:** 기업은행 **356-010425-01-010** (예금주: 한단제어기술)
-                  5. **유료회원 가입 및 세금계산서 문의:** 📞 **031-478-4970** / `handancity@handancity.co.kr`
-                """
-            )
+                if domain_info:
+                    st.success(
+                        f"[{assigned_company} {assigned_dept}] {assigned_plan} 등급으로 확인되었습니다. "
+                        f"{s_email} 메일함에서 인증 링크를 클릭하신 뒤 로그인해 주세요."
+                    )
+                else:
+                    st.success(
+                        f"인증 메일을 {s_email} 주소로 발송했습니다. "
+                        "메일함에서 인증 링크를 클릭하신 뒤 '로그인' 탭에서 로그인해 주세요."
+                    )
+            except Exception as e:
+                st.error(f"회원가입 실패: {e}")
+
+        st.info(
+            f"""
+            **📋 회원 등급 및 이용 안내**
+            * **일반회원 (가입 즉시 자동 적용):** 회원가입 후 이메일 인증을 완료하시면 **가입일로부터 {TRIAL_DAYS_LIMIT}일간 총 {TRIAL_TOTAL_QUOTA}회** 무료로 기술지원 AI를 이용하실 수 있습니다. *(※ 이메일 및 휴대폰 번호 기준 {TRIAL_TOTAL_QUOTA}회 제공)*
+            * **연간 유료회원 가입 및 요금 안내:**
+              1. 먼저 위 양식으로 **일반회원 가입**을 완료해 바로 사용하실 수 있습니다. *(사전 계약된 기업 도메인 이메일 가입 시 자동 승인)*
+              2. 유료 구독 신청 및 입금 확인 후 관리자 승인(기업은 회사 도메인 등록) 시 즉시 **유료회원**으로 전환됩니다.
+              3. **연간 이용요금 (VAT 별도):**
+                 * 개인: **12만 원 / 년**
+                 * 기업 (10인 미만): **사용자 수 × 10만 원 / 년**
+                 * 기업 (10~30인): **사용자 수 × 8만 원 / 년**
+                 * 기업 (31인 이상): **500만 원 / 년** *(동일 도메인 내 인원 무제한)*
+              4. **입금 계좌:** 기업은행 **356-010425-01-010** (예금주: 한단제어기술)
+              5. **유료회원 가입 및 세금계산서 문의:** 📞 **031-478-4970** / `handancity@handancity.co.kr`
+            """
+        )
 
     return False
 
@@ -741,8 +698,7 @@ def render_chat_history_sidebar() -> None:
             if st.button("🚪 로그아웃", use_container_width=True, key="btn_sb_logout"):
                 for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages", "_manual_new_chat"):
                     st.session_state.pop(k, None)
-                _queue_cookie_clear()
-                st.session_state["_skip_auto_login_once"] = True
+                st.session_state["_ticket_to_clear"] = True
                 st.rerun()
 
         sb = get_supabase()
