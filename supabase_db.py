@@ -299,84 +299,50 @@ def _clear_browser_cookie_js(name: str) -> None:
     )
 
 
+def _extract_last_otp_ts(user) -> float:
+    """Supabase Auth user 객체(user_metadata / confirmed_at / created_at)에서 마지막 이메일 OTP 검증 시각 추출"""
+    meta = getattr(user, "user_metadata", None) or {}
+    if isinstance(meta, dict) and meta.get("last_otp_ts"):
+        try:
+            return float(meta["last_otp_ts"])
+        except Exception:
+            pass
+
+    for attr in ("email_confirmed_at", "confirmed_at", "created_at"):
+        val = getattr(user, attr, None)
+        if val:
+            try:
+                if isinstance(val, (int, float)):
+                    return float(val)
+                s = str(val).strip().replace("Z", "+00:00")
+                dt = datetime.fromisoformat(s)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                return dt.timestamp()
+            except Exception:
+                continue
+    return 0.0
+
+
+def _stamp_otp_verified_now(sb) -> None:
+    """이메일 OTP 인증 성공 시각을 Supabase Auth user_metadata에 기록 (별도 DB 컬럼 추가 불필요)"""
+    try:
+        sb.auth.update_user({"data": {"last_otp_ts": time.time()}})
+    except Exception:
+        pass
+
+
 def render_supabase_login_gate() -> bool:
-    """고정 서명 티켓 자동 로그인 + 회원가입 시 화면 이탈 없는 인증번호(OTP) 즉시 승인"""
+    """매 접속 로그인(쿠키 깜빡임 제거) + 최초 가입 OTP + 30일 주기 도메인 생존 확인용 이메일 OTP"""
     if "fti_s" in st.query_params:
         del st.query_params["fti_s"]
 
-    # 1) 이미 로그인된 세션: 최초 로그인/가입완료 직후 JS로 쿠키 1회 저장 (화면 재실행 없음)
+    # 1) 현재 탭 세션에서 이미 로그인 완료된 경우 즉시 통과
     if st.session_state.get("sb_user_id"):
-        ticket_to_save = st.session_state.pop("_ticket_to_save", None)
-        if ticket_to_save:
-            _set_browser_cookie_js(COOKIE_TICKET_NAME, ticket_to_save, days=90)
         _apply_role_based_ui()
         return True
 
-    # 2) 로그아웃 또는 만료 시 JS로 쿠키 즉시 삭제 (화면 재실행 없음)
-    if st.session_state.pop("_ticket_to_clear", None):
-        _clear_browser_cookie_js(COOKIE_TICKET_NAME)
-        st.session_state["_ignore_cookie_once"] = True
-
-    # 3) 새로고침(F5) / 재접속 시 쿠키 확인 완료 전까지 로그인 창 렌더링 보류
-    raw_cookie = ""
-    if not st.session_state.get("_ticket_to_clear") and not st.session_state.get("_pending_otp_signup"):
-        try:
-            raw_cookie = str(st.context.cookies.get(COOKIE_TICKET_NAME, "") or "")
-        except Exception:
-            raw_cookie = ""
-
-        if not raw_cookie and not st.session_state.get("_cm_checked_done"):
-            gate_holder = st.empty()
-            with gate_holder.container():
-                cm_read = stx.CookieManager(key="fti_cm_reader")
-                all_c = cm_read.get_all()
-
-            wait_cnt = st.session_state.get("_cm_wait_cnt", 0)
-            if all_c is None or (isinstance(all_c, dict) and not all_c and wait_cnt < 2):
-                st.session_state["_cm_wait_cnt"] = wait_cnt + 1
-                _apply_role_based_ui()
-                st.stop()
-
-            st.session_state["_cm_checked_done"] = True
-            gate_holder.empty()
-            if isinstance(all_c, dict):
-                raw_cookie = str(all_c.get(COOKIE_TICKET_NAME, "") or "")
-
-    parsed = _verify_signed_ticket(raw_cookie)
-    if parsed:
-        user_id, email, login_ts = parsed
-        elapsed_sec = time.time() - login_ts
-
-        if not (0 <= elapsed_sec < REAUTH_INTERVAL_DAYS * 86400):
-            st.session_state["_ticket_to_clear"] = True
-            st.session_state["login_gate_notice"] = (
-                f"회원 자격 및 기업 가입자 정기 유효 여부 확인({REAUTH_INTERVAL_DAYS}일 주기)을 위해 "
-                "다시 로그인해 주세요."
-            )
-        else:
-            raw_profile = _load_user_profile(user_id)
-            if raw_profile:
-                profile = _sync_profile_with_domain(user_id, email, raw_profile)
-                plan = profile.get("plan") or "일반회원"
-                expire_date = profile.get("expire_date")
-
-                if (
-                    not _is_paid_plan(plan, expire_date, email)
-                    and _get_trial_days_elapsed(profile) >= TRIAL_DAYS_LIMIT
-                ):
-                    st.session_state["_ticket_to_clear"] = True
-                    st.session_state["login_gate_notice"] = (
-                        f"일반회원 무료 체험 기간({TRIAL_DAYS_LIMIT}일)이 경과했습니다. "
-                        "유료회원 전환 신청 또는 아래 안내를 확인하신 뒤 로그인해 주세요."
-                    )
-                else:
-                    st.session_state["sb_user_id"] = user_id
-                    st.session_state["user_email"] = email
-                    st.session_state["sb_profile"] = profile
-                    _apply_role_based_ui()
-                    return True
-
-    # 4) 미로그인 상태가 확정된 경우에만 화면 렌더링
+    # 2) 미로그인 상태 UI 렌더링 (쿠키 대기 없이 단일 렌더링)
     _apply_role_based_ui()
     sb = get_supabase()
 
@@ -386,7 +352,77 @@ def render_supabase_login_gate() -> bool:
     if notice:
         st.warning(notice)
 
-    # [회원가입 인증번호 대기 중일 때 표시되는 입력창]
+    # [A. 30일 경과 정기 도메인 유효성(퇴사자 감시) 6자리 이메일 OTP 인증 화면]
+    pending_reauth = st.session_state.get("_pending_otp_reauth")
+    if pending_reauth:
+        r_email = pending_reauth["email"]
+        st.info(
+            f"🛡️ **기업/회원 도메인 정기 유효성 확인 ({REAUTH_INTERVAL_DAYS}일 주기)**\n\n"
+            f"**{r_email}** 메일함으로 발송된 **6자리 인증번호**를 입력해 주세요. "
+            f"(재직 및 이메일 계정 유효 여부가 확인되면 다음 {REAUTH_INTERVAL_DAYS}일간은 비밀번호만으로 로그인됩니다.)"
+        )
+        with st.form("sb_otp_reauth_form"):
+            r_code = st.text_input(
+                "이메일 인증번호 입력 (6자리)",
+                placeholder="예: 123456",
+                max_chars=10,
+            ).strip()
+            col_r1, col_r2, col_r3 = st.columns([2, 1, 1])
+            with col_r1:
+                r_verify_btn = st.form_submit_button("✅ 인증 완료 및 로그인", use_container_width=True)
+            with col_r2:
+                r_resend_btn = st.form_submit_button("🔄 재발송", use_container_width=True)
+            with col_r3:
+                r_cancel_btn = st.form_submit_button("취소", use_container_width=True)
+
+        if r_cancel_btn:
+            st.session_state.pop("_pending_otp_reauth", None)
+            st.rerun()
+
+        if r_resend_btn:
+            try:
+                sb.auth.sign_in_with_otp({"email": r_email, "options": {"should_create_user": False}})
+                st.success(f"{r_email} 주소로 새 인증번호를 다시 발송했습니다.")
+            except Exception as e:
+                st.error(f"인증번호 재발송 실패 (잠시 후 다시 시도해 주세요): {e}")
+
+        if r_verify_btn:
+            clean_r_code = re.sub(r"\s+", "", r_code)
+            if not clean_r_code:
+                st.error("메일로 받은 6자리 인증번호를 입력해 주세요.")
+                return False
+            try:
+                v_res = None
+                last_err = None
+                for otp_type in ("email", "magiclink"):
+                    try:
+                        v_res = sb.auth.verify_otp({
+                            "email": r_email,
+                            "token": clean_r_code,
+                            "type": otp_type,
+                        })
+                        if v_res and v_res.user:
+                            break
+                    except Exception as sub_e:
+                        last_err = sub_e
+                if not v_res or not v_res.user:
+                    raise last_err or RuntimeError("OTP 검증 실패")
+
+                _stamp_otp_verified_now(sb)
+                uid = v_res.user.id
+                raw_profile = _load_user_profile(uid)
+                profile = _sync_profile_with_domain(uid, r_email, raw_profile)
+
+                st.session_state.pop("_pending_otp_reauth", None)
+                st.session_state["sb_user_id"] = uid
+                st.session_state["user_email"] = r_email
+                st.session_state["sb_profile"] = profile
+                st.rerun()
+            except Exception as e:
+                st.error(f"인증번호가 일치하지 않거나 만료되었습니다. 메일의 최신 번호를 확인해 주세요. ({e})")
+        return False
+
+    # [B. 신규 회원가입 인증번호 대기 중일 때 표시되는 입력창]
     pending = st.session_state.get("_pending_otp_signup")
     if pending:
         p_email = pending["email"]
@@ -433,6 +469,8 @@ def render_supabase_login_gate() -> bool:
                 v_user = v_res.user if v_res else None
                 uid = v_user.id if v_user else pending["user_id"]
 
+                _stamp_otp_verified_now(sb)
+
                 profile_row = pending["profile_row"]
                 profile_row["id"] = uid
                 sb.table("profiles").upsert(profile_row).execute()
@@ -447,8 +485,6 @@ def render_supabase_login_gate() -> bool:
                 st.session_state["sb_user_id"] = uid
                 st.session_state["user_email"] = p_email
                 st.session_state["sb_profile"] = final_profile
-                st.session_state.pop("_ticket_to_clear", None)
-                st.session_state["_ticket_to_save"] = _create_signed_ticket(uid, p_email)
                 st.rerun()
             except Exception as e:
                 st.error(f"인증번호가 일치하지 않거나 만료되었습니다. 메일의 최신 번호를 확인해 주세요. ({e})")
@@ -476,14 +512,43 @@ def render_supabase_login_gate() -> bool:
                 raw_profile = _load_user_profile(user.id)
                 profile = _sync_profile_with_domain(user.id, email, raw_profile)
 
+                # 무료(일반) 회원 체험 기한/횟수 만료 시 로그인 단계에서 명확히 안내
+                plan = (profile or {}).get("plan") or "일반회원"
+                expire_date = (profile or {}).get("expire_date")
+                if not _is_paid_plan(plan, expire_date, email):
+                    days_elapsed = _get_trial_days_elapsed(profile or {})
+                    total_used = int((profile or {}).get("daily_usage") or 0)
+                    if days_elapsed >= TRIAL_DAYS_LIMIT:
+                        st.error(
+                            f"일반회원 무료 체험 기간({TRIAL_DAYS_LIMIT}일)이 만료되었습니다. "
+                            "유료회원 전환 문의: 031-478-4970 / handancity@handancity.co.kr"
+                        )
+                        return False
+                    if total_used >= TRIAL_TOTAL_QUOTA:
+                        st.error(
+                            f"일반회원 무료 체험 한도({TRIAL_TOTAL_QUOTA}회)를 모두 사용하셨습니다. "
+                            "유료회원 전환 문의: 031-478-4970 / handancity@handancity.co.kr"
+                        )
+                        return False
+
+                # 30일(REAUTH_INTERVAL_DAYS) 경과 여부 확인 -> 경과 시 회사 이메일 생존 확인용 6자리 OTP 발송
+                last_otp_ts = _extract_last_otp_ts(user)
+                elapsed_sec = time.time() - last_otp_ts
+                if last_otp_ts <= 0 or elapsed_sec >= REAUTH_INTERVAL_DAYS * 86400:
+                    try:
+                        sb.auth.sign_in_with_otp({"email": email, "options": {"should_create_user": False}})
+                        st.session_state["_pending_otp_reauth"] = {
+                            "user_id": user.id,
+                            "email": email,
+                        }
+                        st.rerun()
+                    except Exception as otp_err:
+                        st.error(f"정기 이메일 인증번호 발송 중 오류가 발생했습니다: {otp_err}")
+                        return False
+
                 st.session_state["sb_user_id"] = user.id
                 st.session_state["user_email"] = email
                 st.session_state["sb_profile"] = profile
-                st.session_state.pop("_ticket_to_clear", None)
-                st.session_state.pop("_cm_fallback_checked", None)
-                st.session_state.pop("_cm_waited_once", None)
-
-                st.session_state["_ticket_to_save"] = _create_signed_ticket(user.id, email)
                 st.rerun()
 
             except Exception as e:
@@ -605,12 +670,12 @@ def render_supabase_login_gate() -> bool:
                 }
 
                 if auth_res.session:
+                    _stamp_otp_verified_now(sb)
                     sb.table("profiles").upsert(profile_row).execute()
                     _sync_signup_to_sheet(sheet_payload)
                     st.session_state["sb_user_id"] = user.id
                     st.session_state["user_email"] = s_email
                     st.session_state["sb_profile"] = profile_row
-                    st.session_state["_ticket_to_save"] = _create_signed_ticket(user.id, s_email)
                     st.rerun()
                 else:
                     st.session_state["_pending_otp_signup"] = {
@@ -808,13 +873,10 @@ def render_chat_history_sidebar() -> None:
                     "current_session_id",
                     "messages",
                     "_manual_new_chat",
-                    "_cm_checked_done",
-                    "_cm_wait_cnt",
-                    "_cm_fallback_checked",
-                    "_cm_waited_once",
+                    "_pending_otp_signup",
+                    "_pending_otp_reauth",
                 ):
                     st.session_state.pop(k, None)
-                st.session_state["_ticket_to_clear"] = True
                 st.rerun()
 
         sb = get_supabase()
