@@ -21,6 +21,7 @@ ADMIN_PLANS = {"관리자무료"}
 ADMIN_EMAILS = {
     "callonus@handancity.co.kr",
     "handancity@hanmail.net",
+    "callonus@hanmail.net",
     "dooroodroo@gmail.com",
     "ht.kim@handancity.co.kr",
 }
@@ -99,7 +100,6 @@ def _apply_role_based_ui() -> None:
 
 
 def _clean_legacy_url_params() -> None:
-    """이전에 주소창에 남아 있을 수 있는 파라미터 제거"""
     if "fti_s" in st.query_params:
         del st.query_params["fti_s"]
 
@@ -115,71 +115,48 @@ def _parse_cookie_val(raw_val: str) -> tuple[str, str]:
     return raw, ""
 
 
-def _mount_cookie_manager_once():
-    """한 번의 스크립트 실행(run) 동안 CookieManager를 단 1회만 마운트하도록 보장"""
-    return stx.CookieManager(key="fti_single_cookie_mgr")
-
-
-def _sync_pending_cookie(cm) -> None:
-    """예약된 쿠키 저장/삭제 작업을 단일 CookieManager 인스턴스를 통해 브라우저에 반영"""
-    val_to_write = st.session_state.get("_cookie_to_write")
-    should_clear = st.session_state.get("_cookie_to_clear", False)
-
-    if should_clear:
-        header_val = str(st.context.cookies.get(COOKIE_RT_NAME, "") or "")
-        cm_val = ""
-        try:
-            all_c = cm.get_all(key="cm_check_clear")
-            if isinstance(all_c, dict):
-                cm_val = str(all_c.get(COOKIE_RT_NAME, "") or "")
-        except Exception:
-            pass
-
-        if header_val or cm_val:
-            try:
-                cm.delete(COOKIE_RT_NAME, key="cm_del_rt")
-            except Exception:
-                pass
-        st.session_state.pop("_cookie_to_clear", None)
-        return
-
-    if val_to_write:
-        header_val = urllib.parse.unquote(str(st.context.cookies.get(COOKIE_RT_NAME, "") or ""))
-        if header_val == val_to_write:
-            st.session_state.pop("_cookie_to_write", None)
-            return
-
-        expires = datetime.now() + timedelta(days=90)
-        cm.set(
-            COOKIE_RT_NAME,
-            val_to_write,
-            expires_at=expires,
-            same_site="none",
-            secure=True,
-            key="cm_set_rt",
-        )
-        # 다음 사용자 입력 시점에는 이미 저장되어 있으므로 플래그 정리 (단, 첫 마운트 재실행은 유지)
-        seen_count = st.session_state.get("_cookie_write_pass", 0) + 1
-        if seen_count >= 2:
-            st.session_state.pop("_cookie_to_write", None)
-            st.session_state.pop("_cookie_write_pass", None)
-        else:
-            st.session_state["_cookie_write_pass"] = seen_count
-
-
 def _queue_cookie_write(refresh_token: str, ts_val: str | int | None = None) -> None:
     if not refresh_token:
         return
     ts_str = str(ts_val) if ts_val else str(int(time.time()))
     st.session_state["_cookie_to_write"] = f"{refresh_token}.{ts_str}"
-    st.session_state["_cookie_write_pass"] = 0
     st.session_state.pop("_cookie_to_clear", None)
 
 
 def _queue_cookie_clear() -> None:
     st.session_state.pop("_cookie_to_write", None)
-    st.session_state.pop("_cookie_write_pass", None)
     st.session_state["_cookie_to_clear"] = True
+
+
+def _sync_pending_cookie(cm, current_cookies: dict) -> None:
+    """CookieManager 기본 호환 인자만 사용하여 실제 반영이 확인될 때까지 쿠키 동기화"""
+    val_to_write = st.session_state.get("_cookie_to_write")
+    should_clear = st.session_state.get("_cookie_to_clear", False)
+
+    existing_val = str(
+        st.context.cookies.get(COOKIE_RT_NAME, "")
+        or current_cookies.get(COOKIE_RT_NAME, "")
+        or ""
+    )
+
+    if should_clear:
+        if existing_val:
+            try:
+                cm.delete(COOKIE_RT_NAME)
+            except Exception:
+                pass
+        else:
+            st.session_state.pop("_cookie_to_clear", None)
+        return
+
+    if val_to_write:
+        if urllib.parse.unquote(existing_val) == val_to_write:
+            st.session_state.pop("_cookie_to_write", None)
+            return
+
+        expires = datetime.now() + timedelta(days=90)
+        # same_site="none" 옵션이 구버전 컴포넌트에서 무시되는 버그 방지를 위해 표준 인자만 전달
+        cm.set(COOKIE_RT_NAME, val_to_write, expires_at=expires)
 
 
 def _normalize_phone(raw: str) -> str:
@@ -191,7 +168,9 @@ def _extract_domain(email: str) -> str:
     return email.split("@", 1)[1] if "@" in email else ""
 
 
-def _is_paid_plan(plan: str, expire_date: str | None) -> bool:
+def _is_paid_plan(plan: str, expire_date: str | None, email: str = "") -> bool:
+    if email and email.strip().lower() in ADMIN_EMAILS:
+        return True
     p = (plan or "일반회원").strip().lower()
     if p not in {x.lower() for x in PAID_PLAN_TYPES}:
         return False
@@ -201,7 +180,6 @@ def _is_paid_plan(plan: str, expire_date: str | None) -> bool:
 
 
 def _get_trial_days_elapsed(profile: dict) -> int:
-    """가입일(created_at) 기준 경과 일수 계산 (당일=0일차)"""
     created_raw = str(profile.get("created_at") or "")[:10]
     if not created_raw:
         return 0
@@ -213,7 +191,6 @@ def _get_trial_days_elapsed(profile: dict) -> int:
 
 
 def _lookup_company_domain(domain: str) -> dict | None:
-    """기업/단체 도메인 테이블 조회 (활성 상태이고 만료되지 않은 경우만 반환)"""
     if not domain or domain in PUBLIC_EMAIL_DOMAINS:
         return None
     sb = get_supabase()
@@ -236,7 +213,6 @@ def _lookup_company_domain(domain: str) -> dict | None:
 
 
 def _count_domain_members(domain: str) -> int:
-    """현재 해당 기업 도메인으로 가입된 회원 수 조회"""
     sb = get_supabase()
     res = sb.table("profiles").select("id", count="exact").eq("email_domain", domain).execute()
     return int(res.count or len(res.data or []))
@@ -249,7 +225,6 @@ def _resolve_company_name(domain_info: dict | None, user_input_company: str) -> 
 
 
 def _sync_signup_to_sheet(payload: dict) -> None:
-    """한단제어기술_FTI_고객권한관리 Apps Script 웹훅 호출하여 구글 시트 Users 탭에 기록"""
     webhook_url = ""
     try:
         webhook_url = st.secrets.get("AUTH_WEBHOOK_URL", "")
@@ -278,7 +253,6 @@ def _load_user_profile(user_id: str) -> dict | None:
 
 
 def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) -> dict:
-    """로그인·재접속 시점의 company_domains 기준과 프로필 권한을 최신 상태로 동기화"""
     sb = get_supabase()
     domain = _extract_domain(email)
     domain_info = _lookup_company_domain(domain)
@@ -330,25 +304,29 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
 
 
 def render_supabase_login_gate() -> bool:
-    """1) 확인 먼저 완료 -> 2) 통과 시 즉시 메인 진입 / 미로그인 확정 시에만 로그인 화면 표시"""
+    """확인 완료 전에는 로그인 창을 렌더링하지 않고, 통과 시 즉시 메인 화면으로 진입"""
     _clean_legacy_url_params()
 
-    # CookieManager는 이 함수 시작부에서 딱 1회만 생성하여 충돌 원천 차단
-    cm = _mount_cookie_manager_once()
+    # CookieManager를 맨 위에서 딱 1번 마운트하고 현재 쿠키 사전을 읽어옴
+    cm = stx.CookieManager(key="fti_cm_root")
+    cm_cookies = cm.get_all()
+    if not isinstance(cm_cookies, dict):
+        cm_cookies = {}
 
-    # 이미 로그인된 세션이면 예약된 쿠키 동기화만 마치고 즉시 통과
+    # 1) 이미 현재 세션이 로그인 상태이면 쿠키 쓰기 예약만 처리하고 즉시 통과
     if st.session_state.get("sb_user_id"):
-        _sync_pending_cookie(cm)
+        _sync_pending_cookie(cm, cm_cookies)
         _apply_role_based_ui()
         return True
 
-    # 로그아웃 직후 쿠키 삭제가 예약된 경우 먼저 삭제 반영
+    # 2) 로그아웃 직후 쿠키 삭제 처리
     if st.session_state.get("_cookie_to_clear"):
-        _sync_pending_cookie(cm)
+        _sync_pending_cookie(cm, cm_cookies)
 
     sb = get_supabase()
 
-    # 새로고침/재접속 시 쿠키 읽기 (1순위: HTTP 헤더 즉시 조회 / 2순위: CookieManager 비동기 조회)
+    # 3) 새로고침 직후 쿠키 조회
+    # CookieManager는 첫 마운트(pass 0)에서 빈 dict {} 를 반환한 뒤 브라우저가 즉시 재실행(pass 1)해 실제 쿠키를 넘겨줌
     raw_cookie_str = ""
     if not st.session_state.get("_skip_auto_login_once"):
         try:
@@ -357,13 +335,13 @@ def render_supabase_login_gate() -> bool:
             raw_cookie_str = ""
 
         if not raw_cookie_str:
-            all_cookies = cm.get_all(key="cm_init_read")
-            # 아직 브라우저에서 쿠키 목록을 받아오는 중(None)이면 로그인 창을 그리지 않고 대기
-            if all_cookies is None:
-                _apply_role_based_ui()
-                st.stop()
-            if isinstance(all_cookies, dict):
-                raw_cookie_str = str(all_cookies.get(COOKIE_RT_NAME, "") or "")
+            raw_cookie_str = str(cm_cookies.get(COOKIE_RT_NAME, "") or "")
+
+        # 첫 마운트(pass 0)에서 아직 쿠키가 안 올라왔다면 로그인 화면을 그리지 않고 딱 1회 브라우저 응답 대기
+        if not raw_cookie_str and not st.session_state.get("_cm_mounted_once"):
+            st.session_state["_cm_mounted_once"] = True
+            _apply_role_based_ui()
+            st.stop()
 
     raw_rt, raw_ts = _parse_cookie_val(raw_cookie_str)
     if raw_rt:
@@ -380,7 +358,7 @@ def render_supabase_login_gate() -> bool:
 
         if is_reauth_due:
             _queue_cookie_clear()
-            _sync_pending_cookie(cm)
+            _sync_pending_cookie(cm, cm_cookies)
             st.session_state["_skip_auto_login_once"] = True
             st.session_state["login_gate_notice"] = (
                 f"회원 자격 및 기업 가입자 정기 유효 여부 확인({REAUTH_INTERVAL_DAYS}일 주기)을 위해 "
@@ -400,11 +378,11 @@ def render_supabase_login_gate() -> bool:
                     expire_date = profile.get("expire_date")
 
                     if (
-                        not _is_paid_plan(plan, expire_date)
+                        not _is_paid_plan(plan, expire_date, email)
                         and _get_trial_days_elapsed(profile) >= TRIAL_DAYS_LIMIT
                     ):
                         _queue_cookie_clear()
-                        _sync_pending_cookie(cm)
+                        _sync_pending_cookie(cm, cm_cookies)
                         st.session_state["_skip_auto_login_once"] = True
                         st.session_state["login_gate_notice"] = (
                             f"일반회원 무료 체험 기간({TRIAL_DAYS_LIMIT}일)이 경과했습니다. "
@@ -416,15 +394,15 @@ def render_supabase_login_gate() -> bool:
                         st.session_state["sb_profile"] = profile
                         if session.refresh_token:
                             _queue_cookie_write(session.refresh_token, raw_ts or int(time.time()))
-                            _sync_pending_cookie(cm)
+                            _sync_pending_cookie(cm, cm_cookies)
                         _apply_role_based_ui()
                         return True
             except Exception:
                 _queue_cookie_clear()
-                _sync_pending_cookie(cm)
+                _sync_pending_cookie(cm, cm_cookies)
                 st.session_state["_skip_auto_login_once"] = True
 
-    # 쿠키 확인까지 모두 끝났는데도 유효한 세션이 없을 때만 로그인 화면 표시
+    # 4) 쿠키 응답 대기(pass 1)까지 마쳤는데도 쿠키가 없을 때만 로그인 화면 표시
     _apply_role_based_ui()
 
     gate_slot = st.empty()
@@ -464,10 +442,8 @@ def render_supabase_login_gate() -> bool:
 
                     if auth_res.session and auth_res.session.refresh_token:
                         _queue_cookie_write(auth_res.session.refresh_token, int(time.time()))
-                        _sync_pending_cookie(cm)
+                        _sync_pending_cookie(cm, cm_cookies)
 
-                    # st.rerun()을 호출하면 방금 명령한 cm.set 쿠키 굽기가 취소되므로,
-                    # 로그인 창만 비우고 즉시 True를 반환해 메인 화면으로 이어지게 처리
                     gate_slot.empty()
                     _apply_role_based_ui()
                     return True
@@ -605,7 +581,6 @@ def render_supabase_login_gate() -> bool:
 
 
 def check_usage_allowed() -> tuple[bool, str]:
-    """질문 전 등급/만료일/체험 한도(가입일 기준 5일, 누적 30회) 검사만 수행"""
     user_id = st.session_state.get("sb_user_id")
     if not user_id:
         return False, "로그인이 필요합니다."
@@ -621,7 +596,7 @@ def check_usage_allowed() -> tuple[bool, str]:
     plan = profile.get("plan") or "일반회원"
     expire_date = profile.get("expire_date")
 
-    if _is_paid_plan(plan, expire_date):
+    if _is_paid_plan(plan, expire_date, email):
         st.session_state["sb_profile"] = profile
         return True, ""
 
@@ -644,15 +619,15 @@ def check_usage_allowed() -> tuple[bool, str]:
 
 
 def increment_usage() -> None:
-    """정상 답변 완료 후 일반회원 사용 횟수 +1 증가"""
     user_id = st.session_state.get("sb_user_id")
     profile = st.session_state.get("sb_profile")
     if not user_id or not profile:
         return
 
+    email = (profile.get("email") or st.session_state.get("user_email") or "").strip().lower()
     plan = profile.get("plan") or "일반회원"
     expire_date = profile.get("expire_date")
-    if _is_paid_plan(plan, expire_date):
+    if _is_paid_plan(plan, expire_date, email):
         return
 
     sb = get_supabase()
@@ -669,7 +644,6 @@ def increment_usage() -> None:
 
 
 def save_turn_to_supabase(user_content: str, assistant_content: str) -> None:
-    """현재 질문과 답변을 Supabase(chat_sessions, chat_messages)에 영구 저장"""
     user_id = st.session_state.get("sb_user_id")
     if not user_id:
         return
@@ -699,7 +673,6 @@ def save_turn_to_supabase(user_content: str, assistant_content: str) -> None:
 
 
 def render_chat_history_sidebar() -> None:
-    """사이드바 상단에 회원 정보(1줄) 및 접이식 대화 관리/로그아웃 표시 (CookieManager 중복 마운트 없음)"""
     user_id = st.session_state.get("sb_user_id")
     if not user_id:
         return
@@ -738,6 +711,7 @@ def render_chat_history_sidebar() -> None:
             st.error(f"자동 복원 오류: {e}")
 
     profile = st.session_state.get("sb_profile") or {}
+    email = (profile.get("email") or st.session_state.get("user_email") or "").strip().lower()
     plan = profile.get("plan") or "일반회원"
     expire_date = profile.get("expire_date")
     total_used = int(profile.get("daily_usage") or 0)
@@ -750,7 +724,7 @@ def render_chat_history_sidebar() -> None:
     org_label = f"{company} ({dept})" if dept else company
     badge = (
         f"🌟 {plan} (무제한)"
-        if _is_paid_plan(plan, expire_date)
+        if _is_paid_plan(plan, expire_date, email)
         else f"🆓 일반회원 (잔여 {days_left}일 · {total_used}/{TRIAL_TOTAL_QUOTA}회)"
     )
     st.caption(f"👤 {org_label} · {user_name} · {badge}")
