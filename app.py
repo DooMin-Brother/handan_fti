@@ -161,13 +161,14 @@ safe_html(
     <script>
     (function() {{
         const appName = "한단제어기술";
+        const pageTitle = "한단제어기술 FA 기술지원 시스템 (FTI)";
         const mobileIcon = "{mobile_icon_url}";
         const pcIcon = "{pc_icon_url}";
 
         function applyBranding(doc, win) {{
             if (!doc || !doc.head) return;
 
-            try {{ doc.title = appName; }} catch (e) {{}}
+            try {{ doc.title = pageTitle; }} catch (e) {{}}
 
             function upsertMeta(name, content) {{
                 let m = doc.querySelector(`meta[name="${{name}}"]`);

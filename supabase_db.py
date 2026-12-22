@@ -274,40 +274,54 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
     return profile
 
 
+def _set_browser_cookie_js(name: str, value: str, days: int = 90) -> None:
+    """stx.CookieManager의 강제 재실행(깜빡임) 없이 쿠키 즉시 저장"""
+    import streamlit.components.v1 as components
+    max_age = days * 86400
+    components.html(
+        f"""<script>
+        parent.document.cookie = "{name}={value}; path=/; max-age={max_age}; SameSite=Lax";
+        </script>""",
+        height=0,
+        width=0,
+    )
+
+
+def _clear_browser_cookie_js(name: str) -> None:
+    """stx.CookieManager의 강제 재실행(깜빡임) 없이 쿠키 즉시 삭제"""
+    import streamlit.components.v1 as components
+    components.html(
+        f"""<script>
+        parent.document.cookie = "{name}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax";
+        </script>""",
+        height=0,
+        width=0,
+    )
+
+
 def render_supabase_login_gate() -> bool:
     """고정 서명 티켓 자동 로그인 + 회원가입 시 화면 이탈 없는 인증번호(OTP) 즉시 승인"""
     if "fti_s" in st.query_params:
         del st.query_params["fti_s"]
 
-    # 1) 이미 로그인된 세션: 최초 로그인/가입완료 직후 쿠키 1회 저장만 마치고 즉시 통과
+    # 1) 이미 로그인된 세션: 최초 로그인/가입완료 직후 JS로 쿠키 1회 저장 (화면 재실행 없음)
     if st.session_state.get("sb_user_id"):
-        ticket_to_save = st.session_state.get("_ticket_to_save")
+        ticket_to_save = st.session_state.pop("_ticket_to_save", None)
         if ticket_to_save:
-            hdr_now = str(st.context.cookies.get(COOKIE_TICKET_NAME, "") or "")
-            if hdr_now == ticket_to_save:
-                st.session_state.pop("_ticket_to_save", None)
-            else:
-                cm_set = stx.CookieManager(key="fti_cm_writer")
-                expires = datetime.now() + timedelta(days=90)
-                cm_set.set(COOKIE_TICKET_NAME, ticket_to_save, expires_at=expires)
+            _set_browser_cookie_js(COOKIE_TICKET_NAME, ticket_to_save, days=90)
         _apply_role_based_ui()
         return True
 
-    # 2) 로그아웃 또는 만료 시 쿠키 삭제 처리
-    if st.session_state.get("_ticket_to_clear"):
-        hdr_now = str(st.context.cookies.get(COOKIE_TICKET_NAME, "") or "")
-        if hdr_now:
-            cm_del = stx.CookieManager(key="fti_cm_deleter")
-            try:
-                cm_del.delete(COOKIE_TICKET_NAME)
-            except Exception:
-                pass
-        else:
-            st.session_state.pop("_ticket_to_clear", None)
+    # 2) 로그아웃 또는 만료 시 JS로 쿠키 즉시 삭제 (화면 재실행 없음)
+    if st.session_state.pop("_ticket_to_clear", None):
+        _clear_browser_cookie_js(COOKIE_TICKET_NAME)
+        st.session_state["_ignore_cookie_once"] = True
 
-    # 3) 새로고침(F5) / 재접속 시 쿠키에서 고정 티켓 즉시 확인
+    # 3) 새로고침(F5) / 재접속 시 브라우저 헤더 쿠키에서 고정 티켓 즉시 확인 (대기/깜빡임 없음)
     raw_cookie = ""
-    if not st.session_state.get("_ticket_to_clear") and not st.session_state.get("_pending_otp_signup"):
+    if st.session_state.pop("_ignore_cookie_once", None):
+        raw_cookie = ""
+    elif not st.session_state.get("_pending_otp_signup"):
         try:
             raw_cookie = str(st.context.cookies.get(COOKIE_TICKET_NAME, "") or "")
         except Exception:
