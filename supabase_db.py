@@ -14,8 +14,7 @@ TRIAL_DAYS_LIMIT = 5        # 일반회원 무료 체험 기간 (5일)
 TRIAL_TOTAL_QUOTA = 30      # 일반회원 무료 체험 총 질문 한도 (30회)
 REAUTH_INTERVAL_DAYS = 30   # 기업·유료 회원 유효성 정기 재확인 주기 (30일)
 
-AUTH_QP_NAME = "fti_s"            # URL 인증 파라미터 키
-LS_KEY = "handan_fti_auth_v1"     # 브라우저 localStorage 영구 저장 키
+COOKIE_RT_NAME = "fti_rt"   # 브라우저 인증 쿠키 키 (주소창에는 일절 노출 안 됨)
 
 # 관리자 판별 기준 (구글 시트 '관리자무료' 등급 또는 관리자 이메일)
 ADMIN_PLANS = {"관리자무료"}
@@ -99,93 +98,94 @@ def _apply_role_based_ui() -> None:
     )
 
 
-def _persist_token_everywhere(refresh_token: str, ts_val: str | int | None = None) -> None:
-    """URL 파라미터 + 브라우저 localStorage + 상위 프레임 URL에 인증 토큰 기록"""
+def _clean_legacy_url_params() -> None:
+    """이전에 주소창에 붙었던 ?fti_s=... 잔여 파라미터가 있으면 깔끔하게 제거"""
+    if "fti_s" in st.query_params:
+        del st.query_params["fti_s"]
+
+
+def _queue_cookie_write(refresh_token: str, ts_val: str | int | None = None) -> None:
+    """브라우저 쿠키에 저장할 토큰과 수동 로그인 시각을 예약 (주소창 변경 없음)"""
     if not refresh_token:
         return
     ts_str = str(ts_val) if ts_val else str(int(time.time()))
-    combined = f"{refresh_token}.{ts_str}"
-    st.query_params[AUTH_QP_NAME] = combined
-    st.session_state["_pending_ls_write"] = combined
+    st.session_state["_cookie_to_write"] = f"{refresh_token}.{ts_str}"
+    st.session_state.pop("_cookie_to_clear", None)
 
 
-def _clear_token_everywhere() -> None:
-    """로그아웃 또는 만료 시 URL 파라미터 및 브라우저 localStorage 토큰 삭제"""
-    if AUTH_QP_NAME in st.query_params:
-        del st.query_params[AUTH_QP_NAME]
-    st.session_state.pop("_pending_ls_write", None)
-    st.session_state["_pending_ls_clear"] = True
+def _queue_cookie_clear() -> None:
+    """로그아웃 또는 만료 시 브라우저 쿠키 삭제 예약"""
+    st.session_state.pop("_cookie_to_write", None)
+    st.session_state["_cookie_to_clear"] = True
 
 
-def _inject_storage_sync_js() -> None:
-    """화면 하단에 높이 0짜리 스크립트만 조용히 심어 localStorage에 동기화"""
-    val_to_write = st.session_state.pop("_pending_ls_write", None)
-    should_clear = st.session_state.pop("_pending_ls_clear", False)
+def _flush_cookie_js() -> None:
+    """상위 Streamlit 앱 도메인(window.parent.document.cookie)에 직접 쿠키 기록/삭제"""
+    val_to_write = st.session_state.get("_cookie_to_write")
+    should_clear = st.session_state.get("_cookie_to_clear", False)
+
+    if not val_to_write and not should_clear:
+        return
+
+    # 이미 브라우저 쿠키에 동일 값이 들어와 있는 것이 서버에서 확인되면 예약 해제
+    current_raw = urllib.parse.unquote(str(st.context.cookies.get(COOKIE_RT_NAME, "") or ""))
+    if val_to_write and current_raw == val_to_write:
+        st.session_state.pop("_cookie_to_write", None)
+        return
+    if should_clear and not current_raw:
+        st.session_state.pop("_cookie_to_clear", None)
+        return
 
     if should_clear:
         components.html(
             f"""
             <script>
-            try {{ localStorage.removeItem("{LS_KEY}"); }} catch(e) {{}}
-            try {{
-                const u = new URL(window.parent.location.href);
-                u.searchParams.delete("{AUTH_QP_NAME}");
-                window.parent.history.replaceState(null, "", u.toString());
-            }} catch(e) {{}}
+            (function() {{
+                const exp = "expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/;";
+                try {{ window.parent.document.cookie = "{COOKIE_RT_NAME}=; " + exp + " SameSite=None; Secure"; }} catch(e) {{}}
+                try {{ window.parent.document.cookie = "{COOKIE_RT_NAME}=; " + exp + " SameSite=Lax"; }} catch(e) {{}}
+                try {{ document.cookie = "{COOKIE_RT_NAME}=; " + exp + " SameSite=None; Secure"; }} catch(e) {{}}
+                try {{ document.cookie = "{COOKIE_RT_NAME}=; " + exp + " SameSite=Lax"; }} catch(e) {{}}
+            }})();
             </script>
             """,
             height=0,
         )
+        st.session_state.pop("_cookie_to_clear", None)
     elif val_to_write:
-        safe_val = val_to_write.replace('"', "").replace("'", "")
+        encoded = urllib.parse.quote(val_to_write, safe="")
+        max_age = 90 * 86400  # 90일 보관 (30일 재인증 검사는 서버에서 타임스탬프로 수행)
         components.html(
             f"""
             <script>
-            try {{ localStorage.setItem("{LS_KEY}", "{safe_val}"); }} catch(e) {{}}
-            try {{
-                const u = new URL(window.parent.location.href);
-                u.searchParams.set("{AUTH_QP_NAME}", "{safe_val}");
-                window.parent.history.replaceState(null, "", u.toString());
-            }} catch(e) {{}}
+            (function() {{
+                const isHttps = window.location.protocol === "https:";
+                const attr = isHttps
+                    ? "path=/; max-age={max_age}; SameSite=None; Secure"
+                    : "path=/; max-age={max_age}; SameSite=Lax";
+                try {{ window.parent.document.cookie = "{COOKIE_RT_NAME}={encoded}; " + attr; }} catch(e) {{}}
+                try {{ document.cookie = "{COOKIE_RT_NAME}={encoded}; " + attr; }} catch(e) {{}}
+            }})();
             </script>
             """,
             height=0,
         )
 
 
-def _inject_auto_restore_from_ls_js() -> None:
-    """새로고침 직후 URL에 토큰이 없더라도 localStorage에 저장된 토큰이 있으면 URL에 복원"""
-    if st.session_state.get("_ls_checked_once"):
-        return
-    components.html(
-        f"""
-        <script>
-        try {{
-            const saved = localStorage.getItem("{LS_KEY}");
-            if (saved) {{
-                const pUrl = new URL(window.parent.location.href);
-                if (!pUrl.searchParams.get("{AUTH_QP_NAME}")) {{
-                    pUrl.searchParams.set("{AUTH_QP_NAME}", saved);
-                    window.parent.location.replace(pUrl.toString());
-                }}
-            }}
-        }} catch (e) {{}}
-        </script>
-        """,
-        height=0,
-    )
+def _read_cookie_from_header() -> tuple[str, str]:
+    """새로고침 즉시 HTTP 요청 헤더(st.context.cookies)에서 쿠키 읽기 (화면 깜빡임 제로)"""
+    try:
+        raw = urllib.parse.unquote(str(st.context.cookies.get(COOKIE_RT_NAME, "") or "")).strip()
+    except Exception:
+        raw = ""
 
-
-def _read_token_from_url() -> tuple[str, str]:
-    """현재 URL query_params에서 (refresh_token, timestamp) 읽기"""
-    raw_qp = str(st.query_params.get(AUTH_QP_NAME, "") or "").strip()
-    if not raw_qp:
+    if not raw:
         return "", ""
-    if "." in raw_qp:
-        return raw_qp.rsplit(".", 1)
-    if "::" in raw_qp:
-        return raw_qp.split("::", 1)
-    return raw_qp, ""
+    if "." in raw:
+        return raw.rsplit(".", 1)
+    if "::" in raw:
+        return raw.split("::", 1)
+    return raw, ""
 
 
 def _normalize_phone(raw: str) -> str:
@@ -336,72 +336,75 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
 
 
 def render_supabase_login_gate() -> bool:
-    """확인만 먼저 수행 -> 통과 시 즉시 True 반환"""
+    """확인만 먼저 조용히 수행 -> 통과 시 로그인 화면을 아예 그리지 않고 즉시 True 반환"""
+    _clean_legacy_url_params()
+
+    # 1) 현재 세션에 이미 인증된 경우 즉시 통과
     if st.session_state.get("sb_user_id"):
         _apply_role_based_ui()
-        _inject_storage_sync_js()
+        _flush_cookie_js()
         return True
 
     sb = get_supabase()
 
-    raw_rt, raw_ts = _read_token_from_url()
-    if raw_rt:
-        is_reauth_due = True
-        if raw_ts:
-            try:
-                elapsed_sec = time.time() - float(urllib.parse.unquote(raw_ts))
-                if 0 <= elapsed_sec < REAUTH_INTERVAL_DAYS * 86400:
-                    is_reauth_due = False
-            except ValueError:
-                is_reauth_due = True
+    # 2) 새로고침/재접속 시 HTTP 헤더 쿠키로 백그라운드 검증 (로그인 창 렌더링 전)
+    if not st.session_state.get("_cookie_to_clear"):
+        raw_rt, raw_ts = _read_cookie_from_header()
+        if raw_rt:
+            is_reauth_due = True
+            if raw_ts:
+                try:
+                    elapsed_sec = time.time() - float(raw_ts)
+                    if 0 <= elapsed_sec < REAUTH_INTERVAL_DAYS * 86400:
+                        is_reauth_due = False
+                except ValueError:
+                    is_reauth_due = True
+            else:
+                is_reauth_due = False
 
-        if is_reauth_due:
-            _clear_token_everywhere()
-            st.session_state["_ls_checked_once"] = True
-            st.session_state["login_gate_notice"] = (
-                f"회원 자격 및 기업 가입자 정기 유효 여부 확인({REAUTH_INTERVAL_DAYS}일 주기)을 위해 "
-                "다시 로그인해 주세요."
-            )
-        else:
-            rt = urllib.parse.unquote(raw_rt)
-            try:
-                auth_res = sb.auth.refresh_session(rt)
-                user = auth_res.user if auth_res else None
-                session = auth_res.session if auth_res else None
-                if user and session:
-                    email = (user.email or "").strip().lower()
-                    raw_profile = _load_user_profile(user.id)
-                    profile = _sync_profile_with_domain(user.id, email, raw_profile)
+            if is_reauth_due:
+                _queue_cookie_clear()
+                st.session_state["login_gate_notice"] = (
+                    f"회원 자격 및 기업 가입자 정기 유효 여부 확인({REAUTH_INTERVAL_DAYS}일 주기)을 위해 "
+                    "다시 로그인해 주세요."
+                )
+            else:
+                try:
+                    auth_res = sb.auth.refresh_session(raw_rt)
+                    user = auth_res.user if auth_res else None
+                    session = auth_res.session if auth_res else None
+                    if user and session:
+                        email = (user.email or "").strip().lower()
+                        raw_profile = _load_user_profile(user.id)
+                        profile = _sync_profile_with_domain(user.id, email, raw_profile)
 
-                    plan = profile.get("plan") or "일반회원"
-                    expire_date = profile.get("expire_date")
+                        plan = profile.get("plan") or "일반회원"
+                        expire_date = profile.get("expire_date")
 
-                    if (
-                        not _is_paid_plan(plan, expire_date)
-                        and _get_trial_days_elapsed(profile) >= TRIAL_DAYS_LIMIT
-                    ):
-                        _clear_token_everywhere()
-                        st.session_state["_ls_checked_once"] = True
-                        st.session_state["login_gate_notice"] = (
-                            f"일반회원 무료 체험 기간({TRIAL_DAYS_LIMIT}일)이 경과했습니다. "
-                            "유료회원 전환 신청 또는 아래 안내를 확인하신 뒤 로그인해 주세요."
-                        )
-                    else:
-                        st.session_state["sb_user_id"] = user.id
-                        st.session_state["user_email"] = email
-                        st.session_state["sb_profile"] = profile
-                        if session.refresh_token:
-                            _persist_token_everywhere(session.refresh_token, raw_ts)
-                        _apply_role_based_ui()
-                        _inject_storage_sync_js()
-                        return True
-            except Exception:
-                _clear_token_everywhere()
-                st.session_state["_ls_checked_once"] = True
+                        if (
+                            not _is_paid_plan(plan, expire_date)
+                            and _get_trial_days_elapsed(profile) >= TRIAL_DAYS_LIMIT
+                        ):
+                            _queue_cookie_clear()
+                            st.session_state["login_gate_notice"] = (
+                                f"일반회원 무료 체험 기간({TRIAL_DAYS_LIMIT}일)이 경과했습니다. "
+                                "유료회원 전환 신청 또는 아래 안내를 확인하신 뒤 로그인해 주세요."
+                            )
+                        else:
+                            st.session_state["sb_user_id"] = user.id
+                            st.session_state["user_email"] = email
+                            st.session_state["sb_profile"] = profile
+                            if session.refresh_token:
+                                _queue_cookie_write(session.refresh_token, raw_ts or int(time.time()))
+                            _apply_role_based_ui()
+                            _flush_cookie_js()
+                            return True
+                except Exception:
+                    _queue_cookie_clear()
 
+    # 3) 미로그인 상태임이 확정되었을 때만 로그인 화면 렌더링
     _apply_role_based_ui()
-    _inject_storage_sync_js()
-    _inject_auto_restore_from_ls_js()
+    _flush_cookie_js()
 
     gate_slot = st.empty()
     with gate_slot.container():
@@ -436,14 +439,13 @@ def render_supabase_login_gate() -> bool:
                     st.session_state["sb_user_id"] = user.id
                     st.session_state["user_email"] = email
                     st.session_state["sb_profile"] = profile
-                    st.session_state.pop("_ls_checked_once", None)
 
                     if auth_res.session and auth_res.session.refresh_token:
-                        _persist_token_everywhere(auth_res.session.refresh_token, int(time.time()))
+                        _queue_cookie_write(auth_res.session.refresh_token, int(time.time()))
 
                     gate_slot.empty()
                     _apply_role_based_ui()
-                    _inject_storage_sync_js()
+                    _flush_cookie_js()
                     return True
 
                 except Exception as e:
@@ -741,8 +743,7 @@ def render_chat_history_sidebar() -> None:
             if st.button("🚪 로그아웃", use_container_width=True, key="btn_sb_logout"):
                 for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages", "_manual_new_chat"):
                     st.session_state.pop(k, None)
-                _clear_token_everywhere()
-                st.session_state["_ls_checked_once"] = True
+                _queue_cookie_clear()
                 st.rerun()
 
         sb = get_supabase()
