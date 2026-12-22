@@ -1906,6 +1906,8 @@ if not st.session_state.get("messages") and not raw_prompt:
         """,
         unsafe_allow_html=True,
     )
+else:
+    banner_slot.empty()
 
 def render_file_badge(file_obj):
     """첨부 파일 미리보기(이미지 썸네일 / 문서 카드)"""
