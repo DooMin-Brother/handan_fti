@@ -144,7 +144,7 @@ pc_icon_path = BASE_DIR / "icon_pc.png"
 pc_page_icon = str(pc_icon_path) if pc_icon_path.exists() else _svg_to_data_url(_fti_icon_svg)
 
 st.set_page_config(
-    page_title="한단제어기술",
+    page_title="한단제어기술 FA 기술지원 시스템 (FTI)",
     page_icon=pc_page_icon,
     layout="wide",
 )
@@ -1866,10 +1866,10 @@ if not st.session_state.get("messages") and not raw_prompt:
                 한단제어기술
             </div>
             <div style="font-size: 2.0rem; font-weight: 900; color: #1d4e89; letter-spacing: -0.03em; line-height: 1.2;">
-                FA 인공지능 도우미
+                FA 기술지원 시스템
             </div>
             <div style="font-size: 0.92rem; font-weight: 500; color: #5b6b7c; margin-top: 6px;">
-                현장 제어·PLC·모션·서보 FA 도우미 (FTI)
+                현장 제어·PLC·모션·서보·인버터 AI 엔지니어링 솔루션 (FTI)
             </div>
         </div>
         """,
