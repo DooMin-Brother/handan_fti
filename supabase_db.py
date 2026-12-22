@@ -317,24 +317,28 @@ def render_supabase_login_gate() -> bool:
         _clear_browser_cookie_js(COOKIE_TICKET_NAME)
         st.session_state["_ignore_cookie_once"] = True
 
-    # 3) 새로고침(F5) / 재접속 시 브라우저 헤더 쿠키에서 고정 티켓 즉시 확인 (대기/깜빡임 없음)
+    # 3) 새로고침(F5) / 재접속 시 쿠키 확인 완료 전까지 로그인 창 렌더링 보류
     raw_cookie = ""
-    if st.session_state.pop("_ignore_cookie_once", None):
-        raw_cookie = ""
-    elif not st.session_state.get("_pending_otp_signup"):
+    if not st.session_state.get("_ticket_to_clear") and not st.session_state.get("_pending_otp_signup"):
         try:
             raw_cookie = str(st.context.cookies.get(COOKIE_TICKET_NAME, "") or "")
         except Exception:
             raw_cookie = ""
 
-        if not raw_cookie and not st.session_state.get("_cm_fallback_checked"):
-            cm_read = stx.CookieManager(key="fti_cm_reader")
-            all_c = cm_read.get_all()
-            if not all_c and not st.session_state.get("_cm_waited_once"):
-                st.session_state["_cm_waited_once"] = True
+        if not raw_cookie and not st.session_state.get("_cm_checked_done"):
+            gate_holder = st.empty()
+            with gate_holder.container():
+                cm_read = stx.CookieManager(key="fti_cm_reader")
+                all_c = cm_read.get_all()
+
+            wait_cnt = st.session_state.get("_cm_wait_cnt", 0)
+            if all_c is None or (isinstance(all_c, dict) and not all_c and wait_cnt < 2):
+                st.session_state["_cm_wait_cnt"] = wait_cnt + 1
                 _apply_role_based_ui()
                 st.stop()
-            st.session_state["_cm_fallback_checked"] = True
+
+            st.session_state["_cm_checked_done"] = True
+            gate_holder.empty()
             if isinstance(all_c, dict):
                 raw_cookie = str(all_c.get(COOKIE_TICKET_NAME, "") or "")
 
@@ -797,7 +801,18 @@ def render_chat_history_sidebar() -> None:
                 st.rerun()
         with col2:
             if st.button("🚪 로그아웃", use_container_width=True, key="btn_sb_logout"):
-                for k in ("sb_user_id", "sb_profile", "user_email", "current_session_id", "messages", "_manual_new_chat"):
+                for k in (
+                    "sb_user_id",
+                    "sb_profile",
+                    "user_email",
+                    "current_session_id",
+                    "messages",
+                    "_manual_new_chat",
+                    "_cm_checked_done",
+                    "_cm_wait_cnt",
+                    "_cm_fallback_checked",
+                    "_cm_waited_once",
+                ):
                     st.session_state.pop(k, None)
                 st.session_state["_ticket_to_clear"] = True
                 st.rerun()
