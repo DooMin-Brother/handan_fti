@@ -302,8 +302,11 @@ banner_slot = st.empty()
 
 import time
 
+# 1. 로그인 통과 전에는 메인 화면 슬롯을 아예 만들지 않음 (화면 겹침 방지)
 if not render_supabase_login_gate():
     st.stop()
+
+banner_slot = st.empty()
 
 # Streamlit Secrets에서 API 키 자동 로드 (화면 입력란 제거 및 연락처 표시)
 api_key = st.secrets.get("GEMINI_API_KEY", "")
@@ -1941,6 +1944,11 @@ if raw_prompt:
                 answer_text = ask_gemini_rest(corrected_input, api_key, uploaded_file=active_file, is_voice=is_voice_query)
 
             _render_assistant_content(answer_text)
+
+            st.session_state.messages.append({"role": "assistant", "content": answer_text})
+            save_turn_to_supabase(file_label + corrected_input, answer_text)
+            if answer_text and not answer_text.startswith("⚠️"):
+                increment_usage()
 
             # 답변 출력 직후부터 음성 생성 완료 시점까지 상단 고정 (사용자 터치 시 즉시 해제)
             safe_html(f"""
