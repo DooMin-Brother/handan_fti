@@ -8,6 +8,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from supabase import create_client, Client
 import datetime
+import extra_streamlit_components as stx
 
 TRIAL_DAYS_LIMIT = 5        # 일반회원 무료 체험 기간 (5일)
 TRIAL_TOTAL_QUOTA = 30      # 일반회원 무료 체험 총 질문 한도 (30회)
@@ -104,46 +105,21 @@ def _render_cookie_sync() -> None:
     ts_to_set = st.session_state.pop("cookie_sync_ts", None)
     should_clear = st.session_state.pop("cookie_clear", False)
 
-    if should_clear:
-        components.html(
-            f"""
-            <script>
-            (function() {{
-                var sec = window.parent.location.protocol === "https:" ? "; Secure" : "";
-                window.parent.document.cookie = "{COOKIE_RT_NAME}=; path=/; max-age=0; SameSite=Lax" + sec;
-                window.parent.document.cookie = "{COOKIE_TS_NAME}=; path=/; max-age=0; SameSite=Lax" + sec;
-            }})();
-            </script>
-            """,
-            height=0,
-        )
+    if not (should_clear or token_to_set or ts_to_set):
         return
 
-    js_lines = []
-    if token_to_set:
-        enc_rt = urllib.parse.quote(token_to_set, safe="")
-        js_lines.append(
-            f'window.parent.document.cookie = "{COOKIE_RT_NAME}={enc_rt}; path=/; max-age=7776000; SameSite=Lax" + sec;'
-        )
-    if ts_to_set:
-        enc_ts = urllib.parse.quote(str(ts_to_set), safe="")
-        js_lines.append(
-            f'window.parent.document.cookie = "{COOKIE_TS_NAME}={enc_ts}; path=/; max-age=7776000; SameSite=Lax" + sec;'
-        )
+    cm = stx.CookieManager(key="handan_auth_cookie_mgr")
+    expires = datetime.datetime.now() + datetime.timedelta(days=90)
 
-    if js_lines:
-        body = "\n".join(js_lines)
-        components.html(
-            f"""
-            <script>
-            (function() {{
-                var sec = window.parent.location.protocol === "https:" ? "; Secure" : "";
-                {body}
-            }})();
-            </script>
-            """,
-            height=0,
-        )
+    if should_clear:
+        cm.delete(COOKIE_RT_NAME, key="del_rt")
+        cm.delete(COOKIE_TS_NAME, key="del_ts")
+        return
+
+    if token_to_set:
+        cm.set(COOKIE_RT_NAME, token_to_set, expires_at=expires, key="set_rt")
+    if ts_to_set:
+        cm.set(COOKIE_TS_NAME, str(ts_to_set), expires_at=expires, key="set_ts")
 
 
 def _normalize_phone(raw: str) -> str:
