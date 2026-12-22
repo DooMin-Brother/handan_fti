@@ -304,6 +304,7 @@ import time
 
 # 1. 로그인 통과 전에는 메인 화면 슬롯을 아예 만들지 않음 (화면 겹침 방지)
 if not render_supabase_login_gate():
+    st.sidebar.empty()
     st.stop()
 
 banner_slot = st.empty()
