@@ -16,7 +16,7 @@ TRIAL_DAYS_LIMIT = 5        # 일반회원 무료 체험 기간 (5일)
 TRIAL_TOTAL_QUOTA = 30      # 일반회원 무료 체험 총 질문 한도 (30회)
 REAUTH_INTERVAL_DAYS = 30   # 기업·유료 회원 유효성 정기 재확인 주기 (30일)
 
-COOKIE_TICKET_NAME = "fti_ticket"  # 고정 서명 티켓 쿠키 키 (재발급/소멸 충돌 없음)
+COOKIE_TICKET_NAME = "fti_ticket"  # 고정 서명 티켓 쿠키 키
 
 # 관리자 판별 기준
 ADMIN_PLANS = {"관리자무료"}
@@ -69,7 +69,6 @@ def get_supabase() -> Client:
 
 
 def _get_signing_secret() -> bytes:
-    """위조 방지용 서명 비밀키 (서버의 SUPABASE_KEY 활용)"""
     raw_secret = str(st.secrets.get("SUPABASE_KEY", "handan-fti-fallback-secret"))
     return raw_secret.encode("utf-8")
 
@@ -276,11 +275,11 @@ def _sync_profile_with_domain(user_id: str, email: str, profile: dict | None) ->
 
 
 def render_supabase_login_gate() -> bool:
-    """고정 서명 티켓 방식으로 새로고침 시 재발급 충돌 없이 즉시 인증 확인"""
+    """고정 서명 티켓 자동 로그인 + 회원가입 시 화면 이탈 없는 인증번호(OTP) 즉시 승인"""
     if "fti_s" in st.query_params:
         del st.query_params["fti_s"]
 
-    # 1) 이미 로그인된 세션: 최초 수동 로그인 직후 쿠키 1회 저장만 마치고 즉시 통과
+    # 1) 이미 로그인된 세션: 최초 로그인/가입완료 직후 쿠키 1회 저장만 마치고 즉시 통과
     if st.session_state.get("sb_user_id"):
         ticket_to_save = st.session_state.get("_ticket_to_save")
         if ticket_to_save:
@@ -306,15 +305,14 @@ def render_supabase_login_gate() -> bool:
         else:
             st.session_state.pop("_ticket_to_clear", None)
 
-    # 3) 새로고침(F5) / 재접속 시 쿠키에서 고정 티켓 즉시 확인 (1회용 토큰 갱신 없음)
+    # 3) 새로고침(F5) / 재접속 시 쿠키에서 고정 티켓 즉시 확인
     raw_cookie = ""
-    if not st.session_state.get("_ticket_to_clear"):
+    if not st.session_state.get("_ticket_to_clear") and not st.session_state.get("_pending_otp_signup"):
         try:
             raw_cookie = str(st.context.cookies.get(COOKIE_TICKET_NAME, "") or "")
         except Exception:
             raw_cookie = ""
 
-        # HTTP 헤더에 없을 때만 보조로 CookieManager 조회
         if not raw_cookie and not st.session_state.get("_cm_fallback_checked"):
             cm_read = stx.CookieManager(key="fti_cm_reader")
             all_c = cm_read.get_all()
@@ -331,7 +329,6 @@ def render_supabase_login_gate() -> bool:
         user_id, email, login_ts = parsed
         elapsed_sec = time.time() - login_ts
 
-        # 30일 정기 재확인 주기 검사
         if not (0 <= elapsed_sec < REAUTH_INTERVAL_DAYS * 86400):
             st.session_state["_ticket_to_clear"] = True
             st.session_state["login_gate_notice"] = (
@@ -355,14 +352,13 @@ def render_supabase_login_gate() -> bool:
                         "유료회원 전환 신청 또는 아래 안내를 확인하신 뒤 로그인해 주세요."
                     )
                 else:
-                    # 티켓이 고정값이므로 쿠키를 다시 구울 필요도, st.rerun()을 부를 필요도 없이 즉시 통과!
                     st.session_state["sb_user_id"] = user_id
                     st.session_state["user_email"] = email
                     st.session_state["sb_profile"] = profile
                     _apply_role_based_ui()
                     return True
 
-    # 4) 미로그인 상태가 확정된 경우에만 로그인 화면 렌더링
+    # 4) 미로그인 상태가 확정된 경우에만 화면 렌더링
     _apply_role_based_ui()
     sb = get_supabase()
 
@@ -371,6 +367,74 @@ def render_supabase_login_gate() -> bool:
     notice = st.session_state.pop("login_gate_notice", None)
     if notice:
         st.warning(notice)
+
+    # [회원가입 인증번호 대기 중일 때 표시되는 입력창]
+    pending = st.session_state.get("_pending_otp_signup")
+    if pending:
+        p_email = pending["email"]
+        st.info(
+            f"📩 **{p_email}** 메일함으로 발송된 **6자리 인증번호**를 아래에 입력해 주세요. "
+            "인증이 완료되면 별도 로그인 없이 바로 시작됩니다."
+        )
+        with st.form("sb_otp_verify_form"):
+            otp_code = st.text_input(
+                "이메일 인증번호 입력",
+                placeholder="예: 123456",
+                max_chars=10,
+            ).strip()
+            col_v1, col_v2, col_v3 = st.columns([2, 1, 1])
+            with col_v1:
+                verify_btn = st.form_submit_button("✅ 인증 완료 및 바로 시작", use_container_width=True)
+            with col_v2:
+                resend_btn = st.form_submit_button("🔄 재발송", use_container_width=True)
+            with col_v3:
+                cancel_btn = st.form_submit_button("취소", use_container_width=True)
+
+        if cancel_btn:
+            st.session_state.pop("_pending_otp_signup", None)
+            st.rerun()
+
+        if resend_btn:
+            try:
+                sb.auth.resend({"type": "signup", "email": p_email})
+                st.success(f"{p_email} 주소로 새 인증번호를 다시 발송했습니다.")
+            except Exception as e:
+                st.error(f"인증번호 재발송 실패 (잠시 후 다시 시도해 주세요): {e}")
+
+        if verify_btn:
+            clean_code = re.sub(r"\s+", "", otp_code)
+            if not clean_code:
+                st.error("메일로 받은 인증번호 숫자를 입력해 주세요.")
+                return False
+            try:
+                v_res = sb.auth.verify_otp({
+                    "email": p_email,
+                    "token": clean_code,
+                    "type": "signup",
+                })
+                v_user = v_res.user if v_res else None
+                uid = v_user.id if v_user else pending["user_id"]
+
+                profile_row = pending["profile_row"]
+                profile_row["id"] = uid
+                sb.table("profiles").upsert(profile_row).execute()
+
+                if not pending.get("sheet_synced"):
+                    _sync_signup_to_sheet(pending["sheet_payload"])
+                    pending["sheet_synced"] = True
+
+                final_profile = _sync_profile_with_domain(uid, p_email, _load_user_profile(uid) or profile_row)
+
+                st.session_state.pop("_pending_otp_signup", None)
+                st.session_state["sb_user_id"] = uid
+                st.session_state["user_email"] = p_email
+                st.session_state["sb_profile"] = final_profile
+                st.session_state.pop("_ticket_to_clear", None)
+                st.session_state["_ticket_to_save"] = _create_signed_ticket(uid, p_email)
+                st.rerun()
+            except Exception as e:
+                st.error(f"인증번호가 일치하지 않거나 만료되었습니다. 메일의 최신 번호를 확인해 주세요. ({e})")
+        return False
 
     tab_login, tab_signup = st.tabs(["로그인", "회원가입"])
 
@@ -401,17 +465,36 @@ def render_supabase_login_gate() -> bool:
                 st.session_state.pop("_cm_fallback_checked", None)
                 st.session_state.pop("_cm_waited_once", None)
 
-                # 일회용 Supabase 토큰 대신 30일 고정 서명 티켓을 예약
                 st.session_state["_ticket_to_save"] = _create_signed_ticket(user.id, email)
                 st.rerun()
 
             except Exception as e:
                 err_msg = str(e)
                 if "Email not confirmed" in err_msg:
-                    st.error(
-                        "이메일 인증이 아직 완료되지 않았습니다. "
-                        "가입하신 메일함에서 인증 링크를 먼저 클릭해 주세요."
+                    try:
+                        sb.auth.resend({"type": "signup", "email": email})
+                    except Exception:
+                        pass
+                    existing_prof = (
+                        sb.table("profiles").select("*").eq("email", email).limit(1).execute().data or []
                     )
+                    base_row = existing_prof[0] if existing_prof else {
+                        "email": email,
+                        "email_domain": _extract_domain(email),
+                        "company_name": "미입력",
+                        "department": "미입력",
+                        "plan": "일반회원",
+                        "daily_usage": 0,
+                        "last_usage_date": str(date.today()),
+                    }
+                    st.session_state["_pending_otp_signup"] = {
+                        "user_id": base_row.get("id", ""),
+                        "email": email,
+                        "profile_row": base_row,
+                        "sheet_payload": {},
+                        "sheet_synced": True,
+                    }
+                    st.rerun()
                 else:
                     st.error(f"로그인 실패: 이메일 또는 비밀번호를 확인해 주세요. ({e})")
 
@@ -432,7 +515,7 @@ def render_supabase_login_gate() -> bool:
                     "소속 팀/부서 *",
                     placeholder="예: 제어설계팀, 기술영업팀 (개인은 '없음')",
                 ).strip()
-            s_submit = st.form_submit_button("회원가입", use_container_width=True)
+            s_submit = st.form_submit_button("인증번호 받기 (회원가입)", use_container_width=True)
 
         if s_submit:
             phone_digits = _normalize_phone(s_phone)
@@ -490,9 +573,8 @@ def render_supabase_login_gate() -> bool:
                     "daily_usage": 0,
                     "last_usage_date": str(date.today()),
                 }
-                sb.table("profiles").insert(profile_row).execute()
 
-                _sync_signup_to_sheet({
+                sheet_payload = {
                     "action": "supabase_signup",
                     "user_email": s_email,
                     "email_domain": domain,
@@ -502,25 +584,32 @@ def render_supabase_login_gate() -> bool:
                     "department": assigned_dept,
                     "plan_type": assigned_plan,
                     "paid_expire_date": str(assigned_expire or ""),
-                })
+                }
 
-                if domain_info:
-                    st.success(
-                        f"[{assigned_company} {assigned_dept}] {assigned_plan} 등급으로 확인되었습니다. "
-                        f"{s_email} 메일함에서 인증 링크를 클릭하신 뒤 로그인해 주세요."
-                    )
+                if auth_res.session:
+                    sb.table("profiles").upsert(profile_row).execute()
+                    _sync_signup_to_sheet(sheet_payload)
+                    st.session_state["sb_user_id"] = user.id
+                    st.session_state["user_email"] = s_email
+                    st.session_state["sb_profile"] = profile_row
+                    st.session_state["_ticket_to_save"] = _create_signed_ticket(user.id, s_email)
+                    st.rerun()
                 else:
-                    st.success(
-                        f"인증 메일을 {s_email} 주소로 발송했습니다. "
-                        "메일함에서 인증 링크를 클릭하신 뒤 '로그인' 탭에서 로그인해 주세요."
-                    )
+                    st.session_state["_pending_otp_signup"] = {
+                        "user_id": user.id,
+                        "email": s_email,
+                        "profile_row": profile_row,
+                        "sheet_payload": sheet_payload,
+                        "sheet_synced": False,
+                    }
+                    st.rerun()
             except Exception as e:
                 st.error(f"회원가입 실패: {e}")
 
         st.info(
             f"""
             **📋 회원 등급 및 이용 안내**
-            * **일반회원 (가입 즉시 자동 적용):** 회원가입 후 이메일 인증을 완료하시면 **가입일로부터 {TRIAL_DAYS_LIMIT}일간 총 {TRIAL_TOTAL_QUOTA}회** 무료로 기술지원 AI를 이용하실 수 있습니다. *(※ 이메일 및 휴대폰 번호 기준 {TRIAL_TOTAL_QUOTA}회 제공)*
+            * **일반회원 (가입 즉시 자동 적용):** 회원가입 후 이메일 인증번호를 입력하시면 **가입일로부터 {TRIAL_DAYS_LIMIT}일간 총 {TRIAL_TOTAL_QUOTA}회** 무료로 기술지원 AI를 이용하실 수 있습니다. *(※ 이메일 및 휴대폰 번호 기준 {TRIAL_TOTAL_QUOTA}회 제공)*
             * **연간 유료회원 가입 및 요금 안내:**
               1. 먼저 위 양식으로 **일반회원 가입**을 완료해 바로 사용하실 수 있습니다. *(사전 계약된 기업 도메인 이메일 가입 시 자동 승인)*
               2. 유료 구독 신청 및 입금 확인 후 관리자 승인(기업은 회사 도메인 등록) 시 즉시 **유료회원**으로 전환됩니다.
