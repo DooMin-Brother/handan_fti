@@ -1750,7 +1750,7 @@ def render_chat_board(container, skip_latest_pair: bool = False):
         return
 
     with container:
-        for idx, (u_msg, a_msg) in enumerate(reversed(dedup_pairs)):
+        for idx, (u_msg, a_msg) in enumerate(dedup_pairs):
             with st.chat_message("user"):
                 st.markdown(u_msg["content"])
             if a_msg:
