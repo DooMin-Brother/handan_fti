@@ -1067,7 +1067,7 @@ for _p in all_pdfs:
 
 with st.sidebar:
     st.markdown("---")
-    st.markdown("### 📚 원문 PDF 매뉴얼")
+    st.markdown("### 📚 제조사 매뉴얼")
 
     if drive_error:
         st.warning(f"드라이브 연동 오류: {drive_error}")
