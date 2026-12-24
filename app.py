@@ -1328,8 +1328,8 @@ with st.sidebar:
                 return;
             }
             try {
-                const stream = await pWin.navigator.mediaDevices.getDisplayMedia({
-                    video: { cursor: "always" },
+               const stream = await pWin.navigator.mediaDevices.getDisplayMedia({
+                    video: { cursor: "always", displaySurface: "window" },
                     audio: false
                 });
                 const video = pDoc.createElement('video');
