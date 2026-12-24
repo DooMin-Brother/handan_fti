@@ -1750,6 +1750,8 @@ def render_chat_board(container, skip_latest_pair: bool = False):
         return
 
     with container:
+        st.markdown('<div id="fti-board-top"></div>', unsafe_allow_html=True)
+
         for idx, (u_msg, a_msg) in enumerate(reversed(dedup_pairs)):
             with st.chat_message("user"):
                 st.markdown(u_msg["content"])
@@ -1763,22 +1765,24 @@ def render_chat_board(container, skip_latest_pair: bool = False):
             """
             <script>
             (function() {
-                const scrollTopNow = () => {
+                const forceTop = () => {
                     const pDoc = window.parent.document;
-                    const targets = [
-                        pDoc.querySelector('[data-testid="stMain"]'),
-                        pDoc.querySelector('[data-testid="stAppViewContainer"]'),
-                        pDoc.querySelector('section.main'),
-                        pDoc.documentElement,
-                        pDoc.body
-                    ];
-                    targets.forEach(el => { if (el) el.scrollTop = 0; });
+                    const anchor = pDoc.getElementById('fti-board-top');
+                    if (anchor) {
+                        anchor.scrollIntoView({ behavior: 'instant', block: 'start' });
+                    }
+                    // 실제 스크롤이 걸린 모든 부모 컨테이너를 0으로 강제 이동
+                    pDoc.querySelectorAll('div, section, main').forEach(el => {
+                        if (el.scrollHeight > el.clientHeight && el.scrollTop > 0) {
+                            el.scrollTop = 0;
+                        }
+                    });
                     window.parent.scrollTo(0, 0);
                 };
-                scrollTopNow();
-                setTimeout(scrollTopNow, 100);
-                setTimeout(scrollTopNow, 350);
-                setTimeout(scrollTopNow, 700);
+                forceTop();
+                setTimeout(forceTop, 150);
+                setTimeout(forceTop, 500);
+                setTimeout(forceTop, 1000);
             })();
             </script>
             """,
