@@ -1287,7 +1287,7 @@ with st.sidebar:
         screen_share_html = """
         <div style="display:flex; flex-direction:column; gap:8px; font-family:sans-serif;">
             <button id="btnShare" style="padding:8px; background:#2563eb; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold;">
-                🖥️ PLC 툴 화면 공유 시작
+                🖥️ 작업 툴 화면 공유 시작
             </button>
             <button id="btnCapture" disabled style="padding:8px; background:#10b981; color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold; opacity:0.5;">
                 📸 공유 화면 채팅창에 첨부 (F2)
@@ -1311,7 +1311,7 @@ with st.sidebar:
                 btnCapture.style.opacity = "1";
                 statusEl.textContent = "상태: 🟢 PLC 툴 공유 중 (F2로 즉시 첨부)";
             } else {
-                btnShare.textContent = "🖥️ PLC 툴 화면 공유 시작";
+                btnShare.textContent = "🖥️ 작업 툴 화면 공유 시작";
                 btnShare.style.background = "#2563eb";
                 btnCapture.disabled = true;
                 btnCapture.style.opacity = "0.5";
