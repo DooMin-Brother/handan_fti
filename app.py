@@ -1220,8 +1220,7 @@ with st.sidebar:
 
     final_folder_label = " > ".join(chosen_folder_path) if chosen_folder_path else "전체 폴더"
     leaf_badge = " · 마지막 폴더" if reached_leaf_folder else ""
-    st.caption(f"선택 폴더: **{final_folder_label}**{leaf_badge} ({len(candidate_pdfs)}개)")
-
+    
     if "fti_selected_pdfs" in st.session_state and candidate_pdfs:
         _filtered = [x for x in st.session_state["fti_selected_pdfs"] if x in candidate_pdfs]
         if _filtered != st.session_state["fti_selected_pdfs"]:
