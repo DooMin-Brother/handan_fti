@@ -1759,26 +1759,33 @@ def render_chat_board(container, skip_latest_pair: bool = False):
             if idx < len(dedup_pairs) - 1:
                 st.markdown("---")
 
+        st.components.v1.html(
+            """
+            <script>
+            (function() {
+                const scrollTopNow = () => {
+                    const pDoc = window.parent.document;
+                    const targets = [
+                        pDoc.querySelector('[data-testid="stMain"]'),
+                        pDoc.querySelector('[data-testid="stAppViewContainer"]'),
+                        pDoc.querySelector('section.main'),
+                        pDoc.documentElement,
+                        pDoc.body
+                    ];
+                    targets.forEach(el => { if (el) el.scrollTop = 0; });
+                    window.parent.scrollTo(0, 0);
+                };
+                scrollTopNow();
+                setTimeout(scrollTopNow, 100);
+                setTimeout(scrollTopNow, 350);
+                setTimeout(scrollTopNow, 700);
+            })();
+            </script>
+            """,
+            height=0,
+        )
+
 back_guard_html = """
-<script>
-(function() {
-    const win = window.parent;
-    if (!win) return;
-
-    const EXIT_WINDOW_MS = 3000;
-    const VOICE_GRACE_MS = 3500;
-    if (typeof win._ftiLastBackTime !== 'number') {
-        win._ftiLastBackTime = 0;
-    }
-    if (typeof win._ftiLastVoiceActionTime !== 'number') {
-        win._ftiLastVoiceActionTime = 0;
-    }
-
-    function pushGuardState() {
-        try {
-            win.history.pushState({ ftiGuard: true, ts: Date.now() }, '', win.location.href);
-        } catch (e) {}
-    }
 
     function showExitToast(msg) {
         try {
