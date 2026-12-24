@@ -1750,7 +1750,7 @@ def render_chat_board(container, skip_latest_pair: bool = False):
         return
 
     with container:
-        for idx, (u_msg, a_msg) in enumerate(dedup_pairs):
+        for idx, (u_msg, a_msg) in enumerate(reversed(dedup_pairs)):
             with st.chat_message("user"):
                 st.markdown(u_msg["content"])
             if a_msg:
@@ -1955,6 +1955,7 @@ latest_turn_area = st.container()
 older_history_area = st.container()
 
 did_handle_turn = False
+
 if raw_prompt:
     allowed, limit_msg = check_usage_allowed()
     if not allowed:
@@ -1992,9 +1993,16 @@ if raw_prompt:
     )
 
     if not already_handled:
+        did_handle_turn = True
         st.session_state["_fti_inflight_sig"] = turn_sig
+
+        # 1) 이전 대화를 아래 영역에 먼저 고정 (답변 중 화면 출렁임 방지)
+        has_older_history = len(st.session_state.messages) > 0
+        render_chat_board(older_history_area, skip_latest_pair=False)
+
         st.session_state.messages.append({"role": "user", "content": full_user_text})
 
+        # 2) 맨 위 영역에 현재 질문 고정 + 바로 아래에 답변 삽입
         with latest_turn_area:
             st.markdown('<div id="fti-top-anchor" style="scroll-margin-top: 20px;"></div>', unsafe_allow_html=True)
             with st.chat_message("user"):
@@ -2002,6 +2010,23 @@ if raw_prompt:
                     for f in active_file:
                         render_file_badge(f)
                 st.markdown(corrected_input)
+
+            # 질문 직후 스크롤 맨 위 고정
+            st.components.v1.html(
+                """
+                <script>
+                (function() {
+                    const pDoc = window.parent.document;
+                    const main = pDoc.querySelector('[data-testid="stMain"]')
+                              || pDoc.querySelector('[data-testid="stAppViewContainer"]')
+                              || pDoc.querySelector('section.main');
+                    if (main) main.scrollTop = 0;
+                    window.parent.scrollTo(0, 0);
+                })();
+                </script>
+                """,
+                height=0,
+            )
 
             spinner_msg = (
                 f"📎 첨부 파일 {len(active_file)}개를 함께 분석하고 있습니다..."
@@ -2015,8 +2040,6 @@ if raw_prompt:
                     )
 
                 _render_assistant_content(answer_text)
-
-                # (기존 force_top_lock safe_html 블록이 있다면 이 위치에 그대로 유지)
 
                 st.session_state.messages.append({"role": "assistant", "content": answer_text})
                 save_turn_to_supabase(full_user_text, answer_text)
@@ -2034,7 +2057,11 @@ if raw_prompt:
                         st.session_state["last_spoken_signature"] = voice_signature
                         speak_answer_fast(answer_text)
 
-render_chat_board(older_history_area, skip_latest_pair=did_handle_turn)
+            if has_older_history:
+                st.markdown("---")
+
+if not did_handle_turn:
+    render_chat_board(older_history_area, skip_latest_pair=False)
 
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 ` 단축키 연동)
 # 하단 채팅 입력창 전송 버튼 왼쪽에 마이크 아이콘 배치 (기존 voice-toggle-btn 직접 호출)
